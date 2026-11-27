@@ -268,4 +268,4 @@ Unused package 'moonbitlang/core/async'
 - `platform/clipboard_backend.c`：用 `poll()` + 单调时钟实现真正的子进程读管道超时。
 - `cli/args.mbt`：`-1` 作为位置参数放行，选项取值位置不再被 `check_options` 误判。
 - `history/kind.mbt`：识别 `mailto:` URL 与 `Authorization: Bearer` 头。
-- 删除遗留 `MTUCK_DEBUG` 输出，统一版本号为 0.1.1，清理未使用 import，修正文档口径。
+- 删除遗留 `MTUCK_DEBUG` 输出，统一版本号为 0.1.2，清理未使用 import，修正文档口径。

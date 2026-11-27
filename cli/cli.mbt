@@ -52,7 +52,7 @@ async fn dispatch(
       0
     }
     "version" | "--version" => {
-      println("mtuck 0.1.1")
+      println("mtuck 0.1.2")
       0
     }
     "watch" => command_watch(parsed, read=read_clip)
