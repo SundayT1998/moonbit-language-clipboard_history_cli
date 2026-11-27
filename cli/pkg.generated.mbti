@@ -25,6 +25,7 @@ pub(all) struct Args {
   json : Bool
   interval : Int32?
   argv : Array[String]
+  value_positions : Array[Int32]
 }
 
 pub struct Stats {

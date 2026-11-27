@@ -37,82 +37,94 @@ async fn command_show(args : Args, path~ : String = history_path()) -> Int32 {
 }
 
 ///|
-async fn command_pin(args : Args, pin : Bool) -> Int32 {
+async fn command_pin(
+  args : Args,
+  pin : Bool,
+  path~ : String = history_path(),
+) -> Int32 {
   match resolve_indexes(args) {
     Err(msg) => {
       eprintln(msg)
       2
     }
     Ok(list) => {
+      // 先全量校验：有任意一个编号不存在就整体失败，不写盘。
+      let history = load_from(path)
       let mut failed = false
-      let saved = with_history(fn(history) {
-        for idx in list {
-          match history.get(idx) {
-            None => {
-              eprintln("mtuck: 没有第 \{idx} 条")
-              failed = true
-            }
-            Some(e) => if e.pinned != pin { history.toggle_pin(idx) }
-          }
+      for idx in list {
+        if history.get(idx) is None {
+          eprintln("mtuck: 没有第 \{idx} 条")
+          failed = true
         }
-      })
-      if saved is Err(msg) {
-        // 写盘失败时不能再打印“已固定”，否则用户会以为成功了
-        eprintln("mtuck: \{msg}")
-        1
-      } else if failed {
-        2
-      } else {
-        if pin {
-          println("已固定 \{list.length()} 条")
-        } else {
-          println("已取消固定 \{list.length()} 条")
-        }
-        0
       }
+      if failed {
+        return 2
+      }
+      // 去重后统计实际改动条数：`pin 0 0` 只算一次。
+      let unique = []
+      for idx in list {
+        if !unique.contains(idx) {
+          unique.push(idx)
+        }
+      }
+      let mut changed = 0
+      for idx in unique {
+        let e = history.get(idx).unwrap()
+        if e.pinned != pin {
+          history.toggle_pin(idx)
+          changed = changed + 1
+        }
+      }
+      if !save_at(history, path) {
+        return 1
+      }
+      if pin {
+        println("已固定 \{changed} 条")
+      } else {
+        println("已取消固定 \{changed} 条")
+      }
+      0
     }
   }
 }
 
 ///|
-async fn command_remove(args : Args) -> Int32 {
+async fn command_remove(args : Args, path~ : String = history_path()) -> Int32 {
   match resolve_indexes(args) {
     Err(msg) => {
       eprintln(msg)
       2
     }
     Ok(list) => {
-      // 从大到小删，避免边删边改下标
-      let sorted = list.copy()
-      sorted.sort_by(fn(a, b) { b.compare(a) })
-      let mut removed = 0
+      let history = load_from(path)
+      // 先全量校验：有任意编号越界就整体失败，不写盘。
       let mut missing = false
-      let saved = with_history(fn(history) {
-        for idx in sorted {
-          // 删除会改变下标，所以按降序处理；越界的编号单独报出来
-          if idx >= history.len() {
-            eprintln("mtuck: 没有第 \{idx} 条")
-            missing = true
-          } else {
-            history.remove_at(idx)
-            removed = removed + 1
-          }
-        }
-      })
-      match saved {
-        Err(msg) => {
-          eprintln("mtuck: \{msg}")
-          1
-        }
-        Ok(_) => {
-          println("已删除 \{removed} 条")
-          if missing {
-            2
-          } else {
-            0
-          }
+      for idx in list {
+        if idx >= history.len() {
+          eprintln("mtuck: 没有第 \{idx} 条")
+          missing = true
         }
       }
+      if missing {
+        return 2
+      }
+      // 去重后从大到小删，避免重复下标删错条目。
+      let unique = []
+      for idx in list {
+        if !unique.contains(idx) {
+          unique.push(idx)
+        }
+      }
+      unique.sort_by(fn(a, b) { b.compare(a) })
+      let removed = unique.length()
+      for idx in unique {
+        history.remove_at(idx)
+      }
+      if !save_at(history, path) {
+        return 1
+      }
+      println("已删除 \{removed} 条")
+      0
     }
   }
 }

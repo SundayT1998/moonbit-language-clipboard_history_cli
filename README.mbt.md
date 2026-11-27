@@ -82,11 +82,11 @@ mtuck list -q moon   # 按子串搜索
 `watch` 期间每记录一条都会立刻落盘并打印一行预览：
 
 ```console
-监听剪贴板中（每 1000ms 检查一次，Ctrl-C 退出）
+监听剪贴板中（每 400ms 检查一次，Ctrl-C 退出）
 已有 12 条历史
 + [text] git log --oneline -20
 + [url] https://mooncakes.io/docs/moonbitlang/x
-+ [secret] ghp••••••••  (40 字符)
++ [secret] ghp_••••••••  (40 字符)
 ```
 
 可以把 `watch` 交给系统托管，开机自动运行：见 [docs/autostart.md](docs/autostart.md)。
@@ -102,7 +102,7 @@ mtuck list -q moon   # 按子串搜索
 | `mtuck pin <n>` / `unpin <n>` | | 固定 / 取消固定条目 |
 | `mtuck rm <n>` | `remove` | 删除条目 |
 | `mtuck clear` | | 清空历史（默认保留固定条目，`-f` 全清） |
-| `mtuck stats` | | 条目数、固定数、疑似密钥数、总字符 / 总字节 |
+| `mtuck stats` | | 条目数、固定数、疑似密钥数、总字符 / 总字节、类型分布 |
 | `mtuck help` / `version` | `-h` / `--help`、`--version` | 帮助 / 版本号 |
 
 `<n>` 是最新为 `0` 的编号，也支持 `last`、`1,3,5`、`2-5` 等写法。

@@ -3,6 +3,7 @@
 ## 常用命令
 
 ```bash
+moon update                 # 首次 clone 后先更新依赖索引
 moon check --target native   # 类型检查
 moon test --target native    # 跑测试（最后一行的 Total tests 是当前数量）
 moon fmt                     # 格式化

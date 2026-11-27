@@ -30,6 +30,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -374,11 +375,37 @@ static int mtuck_run_child(
     _exit(errno == ENOENT ? 127 : 126);
   }
 
+  int32_t timeout_ms = mtuck_child_timeout_ms();
+  struct timespec start;
+  clock_gettime(CLOCK_MONOTONIC, &start);
   if (collected != NULL) {
     close(out_pipe[1]);
     char chunk[4096];
     int overflow = 0;
-    while (1) {
+    int timed_out = 0;
+    for (;;) {
+      struct timespec now;
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      int64_t elapsed_ms =
+        (int64_t)(now.tv_sec - start.tv_sec) * 1000 +
+        (now.tv_nsec - start.tv_nsec) / 1000000;
+      if (elapsed_ms >= timeout_ms) {
+        timed_out = 1;
+        break;
+      }
+      struct pollfd fd = {out_pipe[0], POLLIN, 0};
+      int ready = poll(&fd, 1, (int)(timeout_ms - elapsed_ms));
+      if (ready < 0) {
+        if (errno == EINTR) {
+          continue;
+        }
+        overflow = 1;
+        break;
+      }
+      if (ready == 0) {
+        timed_out = 1;
+        break;
+      }
       ssize_t got = read(out_pipe[0], chunk, sizeof(chunk));
       if (got > 0) {
         if (!mtuck_append(collected, chunk, got) || collected->len > MTUCK_MAX_TEXT) {
@@ -393,18 +420,17 @@ static int mtuck_run_child(
       }
     }
     close(out_pipe[0]);
-    if (overflow) {
-      /* 内容太大就不必等它写完了，直接杀掉。 */
+    if (overflow || timed_out) {
+      /* 内容太大或等待超时：直接杀掉，下面的 waitpid 循环仍会回收子进程。 */
       kill(pid, SIGKILL);
-      waitpid(pid, NULL, 0);
+      int status;
+      waitpid(pid, &status, 0);
       return -1;
     }
   }
 
-  int32_t timeout_ms = mtuck_child_timeout_ms();
-  int32_t waited = 0;
   int status = 0;
-  while (1) {
+  for (;;) {
     pid_t done = waitpid(pid, &status, WNOHANG);
     if (done == pid) {
       return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -412,12 +438,16 @@ static int mtuck_run_child(
     if (done < 0 && errno != EINTR) {
       return -1;
     }
-    if (waited >= timeout_ms) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    int64_t elapsed_ms =
+      (int64_t)(now.tv_sec - start.tv_sec) * 1000 +
+      (now.tv_nsec - start.tv_nsec) / 1000000;
+    if (elapsed_ms >= timeout_ms) {
       break;
     }
     struct timespec nap = {0, 5 * 1000 * 1000};
     nanosleep(&nap, NULL);
-    waited += 5;
   }
   kill(pid, SIGTERM);
   for (int i = 0; i < 20; i++) {

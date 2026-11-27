@@ -3,6 +3,17 @@ test "classify: url" {
   assert_eq(classify("https://example.com/a?b=1").label, "url")
   assert_eq(classify("https://example.com/a?b=1").is_secret, false)
   assert_eq(classify("  https://x.dev ").label, "url")
+  assert_eq(classify("mailto:user@example.com").label, "url")
+  assert_false(classify("mailto:user@example.com").is_secret)
+}
+
+///|
+test "classify: 短的 authorization: bearer 头也算密钥" {
+  assert_true(classify("authorization: bearer abc123").is_secret)
+  assert_true(classify("Proxy-Authorization: Bearer abc123").is_secret)
+  assert_true(classify("line1\nAuthorization: Bearer abc123").is_secret)
+  // 普通文本里的短 bearer 词不误判
+  assert_false(classify("bearer abc123").is_secret)
 }
 
 ///|

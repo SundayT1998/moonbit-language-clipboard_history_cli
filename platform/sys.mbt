@@ -87,3 +87,21 @@ pub fn current_env() -> Env {
 pub fn availability() -> Availability {
   detect(current_env())
 }
+
+///|
+/// 安装 SIGINT 处理器：Ctrl-C 只置标志，让调用方有机会收尾。
+pub fn install_stop_handler() -> Bool {
+  install_stop_handler_raw() == 1
+}
+
+///|
+/// 是否收到过停止请求（SIGINT）。
+pub fn stop_requested() -> Bool {
+  stop_requested_raw() == 1
+}
+
+///|
+extern "C" fn install_stop_handler_raw() -> Int32 = "mtuck_install_stop_handler"
+
+///|
+extern "C" fn stop_requested_raw() -> Int32 = "mtuck_stop_requested"

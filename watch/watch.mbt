@@ -113,10 +113,11 @@ pub async fn watch_loop(
   interval_ms : Int32,
   on_change : async (String) -> Bool,
   on_error~ : async (String) -> Unit = fn(_) { () },
+  should_stop~ : () -> Bool = fn() { false },
 ) -> Unit {
   // 错误去重状态：反复读到同样的失败只报一次。
   let mut reported : String? = None
-  while true {
+  while !should_stop() {
     match watcher.poll() {
       Changed(text) => {
         reported = None

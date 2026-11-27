@@ -10,6 +10,8 @@ pub fn current_env() -> Env
 
 pub fn detect(Env) -> Availability
 
+pub fn install_stop_handler() -> Bool
+
 pub fn is_command_in(Array[String], String) -> Bool
 
 pub fn native_kind() -> String
@@ -23,6 +25,8 @@ pub fn path_exists(String) -> Bool
 pub fn read_text() -> Result[String?, String]
 
 pub fn socket_path_candidates(String) -> Array[String]
+
+pub fn stop_requested() -> Bool
 
 pub fn wayland_socket_paths(String) -> Array[String]
 

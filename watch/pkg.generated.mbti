@@ -6,7 +6,7 @@ import {
 }
 
 // Values
-pub async fn watch_loop(Watcher, Int32, async (String) -> Bool, on_error? : async (String) -> Unit) -> Unit
+pub async fn watch_loop(Watcher, Int32, async (String) -> Bool, on_error? : async (String) -> Unit, should_stop? : () -> Bool) -> Unit
 
 // Errors
 

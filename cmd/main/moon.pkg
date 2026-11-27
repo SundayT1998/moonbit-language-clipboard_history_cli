@@ -4,7 +4,6 @@
 // `run` / `dispatch` 的返回值。本包只有一个 `main.mbt`，除“换入口符号名”外
 // 不需要再改动。
 import {
-  "moonbitlang/core/async",
   "moonbitlang/core/env",
   "SundayT1998/mtuck/cli",
 }
@@ -12,7 +11,3 @@ import {
 pkgtype(kind: "executable")
 
 supported_targets = "native"
-
-options(
-  "allow-experimental-packages": [ "moonbitlang/core/async" ],
-)

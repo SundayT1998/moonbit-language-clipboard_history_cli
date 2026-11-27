@@ -78,6 +78,19 @@ test "parse_args 收集位置参数并保留顺序" {
 }
 
 ///|
+test "parse_args 允许 -1 作为最新一条的下标" {
+  let a = ok(["show", "-1"])
+  assert_eq(a.positional, ["-1"])
+}
+
+///|
+test "parse_args 不把 -q 的取值误判成选项" {
+  let a = ok(["list", "-q", "-secret"])
+  assert_eq(a.query, Some("-secret"))
+  assert_true(parse_args(["list", "--query", "-secret"]) is Ok(_))
+}
+
+///|
 test "parse_args 把 -- 之后的内容都当作位置参数" {
   let a = ok(["rm", "--", "-n", "-1"])
   // `-n` 不再被当成选项，原样进位置参数

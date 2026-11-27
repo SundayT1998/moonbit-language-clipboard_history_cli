@@ -77,7 +77,13 @@ async fn command_watch(
     Some(ms) => ms
     None => 400
   }
-  let history = load()
+  let history = match load() {
+    Ok(history) => history
+    Err(msg) => {
+      eprintln("mtuck: 读取历史失败：\{msg}")
+      return 1
+    }
+  }
   let initial : String? = match read() {
     Ok(Some(text)) => Some(text)
     _ => None
@@ -89,9 +95,15 @@ async fn command_watch(
   if !history.is_empty() {
     println("已有 \{history.len()} 条历史")
   }
+  @platform.install_stop_handler() |> ignore
   let saved = history
-  let loop_failed = run_watch(saved, watcher, interval)
-  if save(saved) && !loop_failed {
+  let loop_failed = run_watch(
+    saved,
+    watcher,
+    interval,
+    stop=@platform.stop_requested,
+  )
+  if !loop_failed {
     0
   } else {
     1
@@ -103,18 +115,23 @@ async fn run_watch(
   saved : @history.History,
   watcher : @watch.Watcher,
   interval : Int32,
+  stop~ : () -> Bool = fn() { false },
+  save_history~ : async (@history.History) -> Bool = async fn(history) {
+    save(history)
+  },
 ) -> Bool {
   // 轮询和落盘拆成两个任务：消费者按序把快照写进磁盘，轮询只负责
   // `poll` + `push`，写完一条再去读剪贴板。回调里直接 `save` 的话，一次
   // 全量编码 + 写临时文件 + fsync 期间读不到剪贴板，连续复制的中间内容会丢。
   //
-  // 队列（`Blocking(1)`）满时消费者还没写完上一份：这时轮询后面的一次复制
-  // 会先把内存写进队列，因此磁盘上最终一定有最近一次的内存状态。
-  // 最坏情况是队列满的那个窗口里磁盘落后于内存，但内存里的条目一条不少，
-  // 退出前也一定有一次完整落盘（退出后再存一次）。
+  // 队列满时不丢弃快照：`latest` 始终保存最新内存状态，消费者在队列空时
+  // 优先刷 `latest`。这样即使最后一次复制发生在队列满的窗口里，退出前
+  // （`with_task_group` 等两个任务都结束后）也一定有一次完整落盘。
   let queue : @aqueue.Queue[@history.History] = @aqueue.Queue::Queue(
     kind=Blocking(1),
   )
+  let latest = Ref(Some(saved))
+  let dirty = Ref(false)
   let mut save_failed = false
   @async.with_task_group(fn(group) {
     group.spawn_bg(async fn() {
@@ -134,35 +151,51 @@ async fn run_watch(
               } else {
                 println("+ [\{kind.label}] \{preview}")
               }
-              // 不阻塞轮询：队列满了（上一份还没写完）就等下一次复制，
-              // 下一次交付的是最新内存状态，旧快照里多出来的条目不会丢
+              // 队列满时不静默丢弃：更新 latest，消费者空闲时会刷盘。
+              latest.val = Some(saved)
+              dirty.val = true
               let queued = queue.try_put(saved) catch { _ => false }
-              queued |> ignore
+              if queued {
+                dirty.val = false
+              }
             }
             None => eprintln("mtuck: 内容过长或为空，已忽略")
           }
           true
         },
         on_error=fn(msg) { eprintln("mtuck: 读剪贴板失败: \{msg}") },
+        should_stop=stop,
       )
       queue.close()
     })
-    // 消费者：每拿到一份快照就写一次盘，队列关闭后 `try_get` 抛错表示结束
+    // 消费者：每拿到一份快照就写一次盘；队列空且 latest 还是脏的，补一次。
+    // 队列关闭后 `try_get` 抛错表示结束。
     group.spawn_bg(async fn() {
       let running = Ref(true)
       while running.val {
-        let entry = queue.try_get() catch {
+        let entry = queue.get() catch {
           _ => {
+            // 队列关闭时先把未交付的 latest 刷盘，再退出消费者。
+            if dirty.val {
+              match latest.val {
+                Some(entry) => if !save_history(entry) { save_failed = true }
+                None => ()
+              }
+              dirty.val = false
+            }
             running.val = false
-            None
+            @history.History::new()
           }
         }
-        if entry is Some(entry) && !save(entry) {
+        if running.val && !save_history(entry) {
           save_failed = true
         }
       }
     })
   })
-  // 退出前再存一次：内存里的条目一定比磁盘新（或者一样新）
+  // 兜底：两个任务都结束后，把最新内存状态写一次（含队列满时的最后一条）。
+  if !save_history(saved) {
+    save_failed = true
+  }
   save_failed
 }

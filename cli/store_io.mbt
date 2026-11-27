@@ -51,9 +51,9 @@ fn history_path() -> String {
 }
 
 ///|
-/// 读历史；文件还不存在（首次运行）就返回空历史。
-async fn load() -> @history.History {
-  load_from(history_path())
+/// 读历史：文件不存在返回空历史，读失败返回 `Err`。
+async fn load() -> Result[@history.History, String] {
+  read_from(history_path())
 }
 
 ///|
@@ -63,6 +63,17 @@ async fn load() -> @history.History {
 /// 脚本 / CI 必须能感知到“历史没写进去”。
 async fn save(history : @history.History) -> Bool {
   save_to(history, history_path(), data_dir())
+}
+
+///|
+/// 写历史到显式路径（测试注入用）。
+async fn save_at(history : @history.History, path : String) -> Bool {
+  let dir = match path.rev_find("/") {
+    Some(0) => "/"
+    Some(i) => path[:i].to_owned()
+    None => "."
+  }
+  save_to(history, path, dir)
 }
 
 ///|
@@ -89,7 +100,10 @@ async fn save_to(
   }
   // 收紧已存在目录的权限（老版本建出来的可能是 0755）
   @fs.chmod(dir, 0o700) catch {
-    _ => ()
+    e => {
+      eprintln("mtuck: 收紧目录权限失败: \{e}")
+      return false
+    }
   }
   @fs.write_text(
     tmp,
@@ -104,7 +118,10 @@ async fn save_to(
   }
   // `permission` 只对新建文件生效，tmp 可能来自更早的版本；rename 之前再收一次
   @fs.chmod(tmp, 0o600) catch {
-    _ => ()
+    e => {
+      eprintln("mtuck: 收紧文件权限失败: \{e}")
+      return false
+    }
   }
   @fs.rename(tmp, path, replace=true) catch {
     e => {
@@ -116,22 +133,37 @@ async fn save_to(
 }
 
 ///|
-/// 从给定路径读历史；文件不存在或读不出来都当成空历史。
-async fn load_from(path : String) -> @history.History {
-  let exists = @fs.exists(path) catch { _ => false }
+/// 从给定路径读历史：文件不存在返回空历史，读失败返回 `Err`。
+///
+/// 读失败绝不能当成空历史——读-改-写命令会把空历史写回，直接清空用户数据。
+async fn read_from(path : String) -> Result[@history.History, String] {
+  let exists = @fs.exists(path) catch { e => return Err(e.to_string()) }
   if !exists {
-    return @history.History::new()
+    return Ok(@history.History::new())
   }
-  let raw = @fs.read_text(path) catch { _ => "" }
-  @history.decode(raw)
+  let raw = @fs.read_text(path) catch { e => return Err(e.to_string()) }
+  Ok(@history.decode(raw))
 }
 
 ///|
-/// 读-改-写三步的快捷封装。写失败返回 `Err(message)`。
+/// 只读命令用：文件不存在或读不出来都当成空历史。
+/// 会写盘的路径必须走 `read_from`，避免“读失败 → 空历史 → 覆盖原文件”。
+async fn load_from(path : String) -> @history.History {
+  match read_from(path) {
+    Ok(history) => history
+    Err(_) => @history.History::new()
+  }
+}
+
+///|
+/// 读-改-写三步的快捷封装。读取或写入失败都返回 `Err(message)`。
 async fn with_history(
   action : async (@history.History) -> Unit,
 ) -> Result[Unit, String] {
-  let history = load()
+  let history = match load() {
+    Ok(history) => history
+    Err(msg) => return Err(msg)
+  }
   action(history)
   if save(history) {
     Ok(())

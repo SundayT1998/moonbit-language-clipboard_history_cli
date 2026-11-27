@@ -46,7 +46,14 @@ fn scheme_of_token(token : StringView) -> String {
   let text = token.to_owned()
   match text.find("://") {
     Some(idx) => lower_ascii(text[:idx].to_owned())
-    None => ""
+    None =>
+      // 只把已知的明文 scheme（`mailto:`）当作 URL；其他 `key:value`
+      // 形式交给下面的关键词检查，避免把 `api_key:xxx` 误判成 DSN。
+      if starts_with_ci(text, "mailto:") {
+        "mailto"
+      } else {
+        ""
+      }
   }
 }
 
@@ -322,6 +329,29 @@ fn has_userinfo(s : StringView) -> Bool {
 }
 
 ///|
+/// 是否含有 `Authorization: Bearer <token>` / `Proxy-Authorization: ...` 头。
+/// 头字段后必须有非空的 bearer 载荷；不要求载荷达到裸 `bearer ` 的 20 字符下限。
+fn has_auth_header(text : String) -> Bool {
+  let lines = text.split("\n")
+  for line in lines {
+    let colon = line.find(":")
+    match colon {
+      Some(idx) => {
+        let name = lower_ascii(line[:idx].to_owned()).trim().to_owned()
+        if name == "authorization" || name == "proxy-authorization" {
+          let value = lower_ascii(line[idx + 1:].to_owned()).trim()
+          if value.has_prefix("bearer ") && value[7:].trim().length() > 0 {
+            return true
+          }
+        }
+      }
+      None => ()
+    }
+  }
+  false
+}
+
+///|
 /// 判定一段剪贴板文本的类型：单行优先看结构（URL / JWT / 私钥 / 密钥赋值），
 /// 多行只在最后一行是密钥赋值时才算密钥。
 pub fn classify(text : String) -> Kind {
@@ -338,6 +368,11 @@ pub fn classify(text : String) -> Kind {
     contains_any_ci(trimmed, ["token=", "token:", "password=", "passwd="]) {
     return secret_kind
   }
+  // `Authorization: Bearer <token>` 头无论 token 长短都算密钥；
+  // 裸 `bearer ` 的 20 字符下限只适用于没有头字段的自然语言文本。
+  if has_auth_header(trimmed.to_owned()) {
+    return secret_kind
+  }
   let words = sensitive_keywords()
   if !trimmed.contains("\n") {
     let first = match trimmed.split(" ").next() {
@@ -346,8 +381,8 @@ pub fn classify(text : String) -> Kind {
     }
     let scheme = scheme_of_token(first)
     if scheme != "" {
-      // `scheme://user:pass@host` 的连接串算密钥，纯 URL 不算
-      if has_userinfo(first) {
+      // `scheme://user:pass@host` 的连接串算密钥，纯 URL（`mailto:` 等）不算
+      if first.contains("://") && has_userinfo(first) {
         return secret_kind
       }
       let plain : Array[String] = ["http", "https", "ftp", "file", "mailto"]

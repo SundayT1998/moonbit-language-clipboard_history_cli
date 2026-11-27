@@ -66,6 +66,39 @@ async test "保存再读取后分类信息还在，密钥仍被打码" {
 }
 
 ///|
+async test "pin 部分编号越界时整体失败，不写盘" {
+  with_tmp_history(async fn(path) {
+    let before = @fs.read_text(path)
+    let args = { ..default_args("pin"), positional: ["1", "9"], }
+    assert_eq(command_pin(args, true, path~), 2)
+    assert_eq(@fs.read_text(path), before)
+  })
+}
+
+///|
+async test "rm 重复编号只删一条；越界时不写盘" {
+  with_tmp_history(async fn(path) {
+    let twice = { ..default_args("rm"), positional: ["0", "0"], }
+    assert_eq(command_remove(twice, path~), 0)
+    assert_eq(load_from(path).len(), 3)
+
+    let before = @fs.read_text(path)
+    let missing = { ..default_args("rm"), positional: ["0", "9"], }
+    assert_eq(command_remove(missing, path~), 2)
+    assert_eq(@fs.read_text(path), before)
+  })
+}
+
+///|
+async test "pin 对已固定条目重复操作不虚报数量" {
+  with_tmp_history(async fn(path) {
+    let args = { ..default_args("pin"), positional: ["0", "0"], }
+    // #0 已是固定条目，重复 pin 不算新增
+    assert_eq(command_pin(args, true, path~), 0)
+  })
+}
+
+///|
 async test "command_show: 编号越界返回退出码 2，与 pin / rm 一致" {
   with_tmp_history(async fn(path) {
     // 下标的有效性取决于加载后的历史，这里直接换一份只有两条的文件

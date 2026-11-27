@@ -16,6 +16,8 @@ pub(all) struct Args {
   interval : Int32?
   /// 原始参数（不含程序名），按命令校验选项时要用
   argv : Array[String]
+  /// 被选项取值占用的 argv 位置；命令级校验不能把这些取值误当选项
+  value_positions : Array[Int32]
 }
 
 ///|
@@ -30,6 +32,7 @@ fn default_args(command : String) -> Args {
     json: false,
     interval: None,
     argv: [],
+    value_positions: [],
   }
 }
 
@@ -56,6 +59,7 @@ fn parse_args(argv : Array[String]) -> Result[Args, String] {
     argv: argv[:].to_owned(),
   }
   let positional = []
+  let value_positions : Array[Int32] = []
   let mut i = if argv.is_empty() { 0 } else { 1 }
   let mut only_positional = false
   while i < argv.length() {
@@ -97,6 +101,9 @@ fn parse_args(argv : Array[String]) -> Result[Args, String] {
             }
           None => return Err("mtuck: 选项 `\{name}` 缺少取值")
         }
+        if inline is None {
+          value_positions.push(i + 1)
+        }
         i = i + value_step(inline)
       } else if name == "--interval" || name == "-i" {
         let value = value_of()
@@ -112,11 +119,17 @@ fn parse_args(argv : Array[String]) -> Result[Args, String] {
             }
           None => return Err("mtuck: 选项 `\{name}` 缺少取值")
         }
+        if inline is None {
+          value_positions.push(i + 1)
+        }
         i = i + value_step(inline)
       } else if name == "-q" || name == "--query" {
         match value_of() {
           Some(v) => parsed = { ..parsed, query: Some(v), }
           None => return Err("mtuck: 选项 `\{name}` 缺少取值")
+        }
+        if inline is None {
+          value_positions.push(i + 1)
         }
         i = i + value_step(inline)
       } else if inline is Some(_) {
@@ -127,6 +140,9 @@ fn parse_args(argv : Array[String]) -> Result[Args, String] {
         parsed = { ..parsed, pinned_only: true, }
       } else if arg == "--json" {
         parsed = { ..parsed, json: true, }
+      } else if arg == "-1" {
+        // `-1` 是文档承诺的“最新一条”下标，不是选项
+        positional.push(arg)
       } else if arg.has_prefix("-") && arg != "-" {
         // 与缺值 / 取值非法一样按用法错误处理：拼错的选项要在脚本里被发现
         return Err(
@@ -138,7 +154,7 @@ fn parse_args(argv : Array[String]) -> Result[Args, String] {
     }
     i = i + 1
   }
-  let parsed = { ..parsed, positional, }
+  let parsed = { ..parsed, positional, value_positions, }
   match check_options(parsed) {
     Ok(_) => Ok(parsed)
     Err(msg) => Err(msg)
@@ -176,13 +192,16 @@ fn option_name(arg : String) -> String {
 
 ///|
 /// 命令行里实际出现过的选项名（到 `--` 为止）。
-fn option_names(argv : Array[String]) -> Array[String] {
+fn option_names(args : Args) -> Array[String] {
   let names = []
-  for arg in argv {
+  for i, arg in args.argv {
     if arg == "--" {
       break
     }
-    if arg.length() > 1 && arg.has_prefix("-") {
+    if args.value_positions.contains(i) {
+      continue
+    }
+    if arg.length() > 1 && arg.has_prefix("-") && arg != "-1" {
       names.push(option_name(arg))
     }
   }
@@ -198,7 +217,7 @@ fn check_options(args : Args) -> Result[Unit, String] {
     Some(list) => list
     None => return Ok(())
   }
-  for name in option_names(args.argv) {
+  for name in option_names(args) {
     if !allowed.contains(name) {
       let usage = if allowed.is_empty() {
         "不接受选项"

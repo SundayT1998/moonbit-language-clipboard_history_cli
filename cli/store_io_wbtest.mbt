@@ -155,6 +155,20 @@ async test "save_to 会创建缺失的多级目录" {
 }
 
 ///|
+async test "read_from 读失败返回 Err，不能降级成空历史" {
+  path_roundtrip(async fn(path) {
+    let dir = path[:path.rev_find("/").unwrap()].to_owned()
+    @fs.mkdir(dir, recursive=true)
+    // 目录在 `history.tsv` 的路径上：exists 成功，read_text 失败
+    @fs.mkdir(path)
+    match read_from(path) {
+      Err(_) => ()
+      Ok(_) => abort("read_from 应当返回 Err")
+    }
+  })
+}
+
+///|
 async test "load_from 跳过坏行，不会崩" {
   path_roundtrip(async fn(path) {
     let dir = path[:path.rev_find("/").unwrap()].to_owned()

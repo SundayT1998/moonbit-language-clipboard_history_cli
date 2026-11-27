@@ -34,10 +34,6 @@ pub fn read_text() -> Result[String?, String] noraise {
   // 先拿到一个 8 字节的空盒，C 侧把文本指针写在里面；返回值留给结果码
   let slot = Bytes::make(8, b'\x00')
   let code = read_raw(slot)
-  if @env.get_env_var("MTUCK_DEBUG") is Some(_) {
-    // 临时排查用，提交前删掉
-    println("debug: rc=\{code} slot=\{slot}")
-  }
   let payload = payload_from_slot(slot)
   match ClipRc::from_int(code) {
     RcOk =>
