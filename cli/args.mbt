@@ -165,22 +165,21 @@ fn parse_args(argv : Array[String]) -> Result[Args, String] {
 }
 
 ///|
-/// 每个命令允许的选项。`None` 表示不限（help / 未知命令交给 `dispatch`）。
-fn allowed_options(command : String) -> Array[String]? {
+/// 每个命令允许的选项。`help` / `version` / 未知命令不接受任何选项。
+fn allowed_options(command : String) -> Array[String] {
   match command {
     "list" | "ls" =>
-      Some([
+      [
         "-n", "--limit", "-f", "--full", "-p", "--pinned", "-q", "--query", "--json",
-      ])
-    "show" =>
-      // show 的 `-f` 决定是否显示密钥原文
-      Some(["-f", "--full"])
-    "copy" | "cp" | "pin" | "unpin" | "rm" | "remove" => Some([])
-    // clear 的 `--include-pinned` / `-f` 表示连固定条目一起删
-    "clear" => Some(["-f", "--full", "--include-pinned"])
-    "watch" => Some(["-i", "--interval"])
-    "stats" => Some(["--json"])
-    _ => None
+      ]
+    // show 的 `-f` 决定是否显示密钥原文
+    "show" => ["-f", "--full"]
+    "copy" | "cp" | "pin" | "unpin" | "rm" | "remove" => []
+    // clear 的 `--include-pinned` / `-f` / `--full` 表示连固定条目一起删
+    "clear" => ["-f", "--full", "--include-pinned"]
+    "watch" => ["-i", "--interval"]
+    "stats" => ["--json"]
+    _ => []
   }
 }
 
@@ -198,6 +197,10 @@ fn option_name(arg : String) -> String {
 fn option_names(args : Args) -> Array[String] {
   let names = []
   for i, arg in args.argv {
+    // argv[0] 是命令名（`--help` / `-h` 本身就是命令，不是选项）
+    if i == 0 {
+      continue
+    }
     if arg == "--" {
       break
     }
@@ -216,10 +219,7 @@ fn option_names(args : Args) -> Array[String] {
 /// 拦下来。以前 `mtuck watch -q foo`、`mtuck clear --json` 会被静默忽略，
 /// 看上去像是生效了。
 fn check_options(args : Args) -> Result[Unit, String] {
-  let allowed = match allowed_options(args.command) {
-    Some(list) => list
-    None => return Ok(())
-  }
+  let allowed = allowed_options(args.command)
   for name in option_names(args) {
     if !allowed.contains(name) {
       let usage = if allowed.is_empty() {

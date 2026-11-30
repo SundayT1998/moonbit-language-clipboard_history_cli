@@ -135,6 +135,17 @@ test "parse_args 按命令校验选项" {
 }
 
 ///|
+test "parse_args 对 help / version / 未知命令也校验选项" {
+  assert_true(parse_args(["help", "--bogus"]) is Err(_))
+  assert_true(parse_args(["version", "-f"]) is Err(_))
+  assert_true(parse_args(["frobnicate", "--json"]) is Err(_))
+  // 命令本身写成 --help / -h / --version 仍然合法
+  assert_true(parse_args(["--help"]) is Ok(_))
+  assert_true(parse_args(["-h"]) is Ok(_))
+  assert_true(parse_args(["--version"]) is Ok(_))
+}
+
+///|
 test "parse_args 组合短选项" {
   let a = ok(["list", "-f", "-p", "-q", "abc", "-n", "3"])
   assert_true(a.full)

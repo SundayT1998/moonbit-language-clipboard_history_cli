@@ -49,4 +49,7 @@ async test "run_inner: 命令只接受自己的选项，不支持的选项返回
   assert_eq(run_inner(["mtuck", "watch", "-q", "foo"]), 2)
   assert_eq(run_inner(["mtuck", "clear", "--json"]), 2)
   assert_eq(run_inner(["mtuck", "copy", "--nope"]), 2)
+  // help / version / 未知命令同样拒绝拼错的选项
+  assert_eq(run_inner(["mtuck", "help", "--bogus"]), 2)
+  assert_eq(run_inner(["mtuck", "version", "--bogus"]), 2)
 }
