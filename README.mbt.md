@@ -98,7 +98,7 @@ mtuck list -q moon   # 按子串搜索
 | `mtuck watch` | | 持续监听剪贴板并写入历史，Ctrl-C 退出 |
 | `mtuck list` | `ls` | 列出历史条目（`-n` 限制条数、`-q` 搜索、`-p` 只看固定） |
 | `mtuck show <n>` | | 打印第 n 条的完整内容 |
-| `mtuck copy <n>` | `cp` | 把第 n 条写回系统剪贴板 |
+| `mtuck copy <n>` | `cp` | 把第 n 条写回系统剪贴板（支持多选 / 区间，按顺序写入，最后一条胜出） |
 | `mtuck pin <n>` / `unpin <n>` | | 固定 / 取消固定条目 |
 | `mtuck rm <n>` | `remove` | 删除条目 |
 | `mtuck clear` | | 清空历史（默认保留固定条目，`--include-pinned` / `-f` 连固定也删） |
@@ -106,6 +106,7 @@ mtuck list -q moon   # 按子串搜索
 | `mtuck help` / `version` | `-h` / `--help`、`--version` | 帮助 / 版本号 |
 
 `<n>` 是最新为 `0` 的编号，也支持 `last`、`1,3,5`、`2-5` 等写法。
+`copy` 支持多选 / 区间：按给定顺序依次写剪贴板，最后一次写入胜出（如 `mtuck copy 3,1` 最终是第 1 条）。
 需要剪贴板后端的只有 `watch` 和 `copy`，其余命令在没有图形服务器的环境里也能用。
 完整选项、环境变量、`--json` 输出格式与退出码见 [docs/commands.md](docs/commands.md)。
 

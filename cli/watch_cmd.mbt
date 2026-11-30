@@ -37,26 +37,30 @@ async fn command_copy(
           return 1
         }
       }
-      match list {
-        [idx] =>
-          match history.get(idx) {
-            None => {
-              eprintln("mtuck: 没有第 \{idx} 条")
-              2
-            }
-            Some(e) => {
-              let code = write(e.text)
-              if code == 0 {
-                print("已写回剪贴板：#\{idx}")
-              }
-              code
-            }
-          }
-        _ => {
-          eprintln("mtuck: copy 需要且只需要一个条目编号")
-          2
+      // 与其他条目命令一致：先用统一编号语法解析，再全量校验所有编号。
+      // 剪贴板只有一格，多选时按给定顺序依次写入，最后一次写入胜出。
+      let mut missing = false
+      for idx in list {
+        if history.get(idx) is None {
+          eprintln("mtuck: 没有第 \{idx} 条")
+          missing = true
         }
       }
+      if missing {
+        return 2
+      }
+      let mut code = 0
+      for idx in list {
+        let text = history.get(idx).unwrap().text
+        let result = write(text)
+        if result != 0 && code == 0 {
+          code = result
+        }
+        if result == 0 {
+          print("已写回剪贴板：#\{idx}")
+        }
+      }
+      code
     }
   }
 }

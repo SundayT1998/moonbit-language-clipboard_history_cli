@@ -33,3 +33,90 @@ async test "run_watch 停止时把最新历史落盘" {
   assert_eq(saved.val.get(0).unwrap().text, "last change")
   assert_eq(saved.val.get(1).unwrap().text, "first")
 }
+
+///|
+/// `copy` 走统一编号语法：多选 / 区间按给定顺序依次写剪贴板，最后一次胜出，
+/// 并逐条打印“已写回”。
+async test "command_copy: 多选按顺序写回，最后一条胜出" {
+  with_tmp_history(async fn(path) {
+    let written : Array[String] = []
+    let printed : Array[String] = []
+    let args = { ..default_args("copy"), positional: ["1", "0", "2"], }
+    let code = command_copy(
+      args,
+      path~,
+      write=fn(text) {
+        written.push(text)
+        0
+      },
+      print=fn(s) { printed.push(s) },
+    )
+    assert_eq(code, 0)
+    // sample_history 编码后按最新在前：#1=password=hunter2, #0=pinned note, #2=git status
+    assert_eq(written, ["password=hunter2", "pinned note", "git status"])
+    assert_eq(printed, [
+      "已写回剪贴板：#1", "已写回剪贴板：#0", "已写回剪贴板：#2",
+    ])
+  })
+}
+
+///|
+/// 区间语法同样可用于 `copy`，解析顺序即写入顺序。
+async test "command_copy: 区间退化为单条与多条均按编号顺序写回" {
+  with_tmp_history(async fn(path) {
+    let written : Array[String] = []
+    let single = { ..default_args("copy"), positional: ["0-0"], }
+    assert_eq(
+      command_copy(
+        single,
+        path~,
+        write=fn(text) {
+          written.push(text)
+          0
+        },
+        print=fn(_) { () },
+      ),
+      0,
+    )
+    assert_eq(written, ["pinned note"])
+    written.clear()
+
+    let range = { ..default_args("copy"), positional: ["2-1"], }
+    // 倒序区间被 resolve_indexes 拒绝，退出码 2 且不写剪贴板
+    assert_eq(
+      command_copy(
+        range,
+        path~,
+        write=fn(text) {
+          written.push(text)
+          0
+        },
+        print=fn(_) { () },
+      ),
+      2,
+    )
+    assert_true(written.is_empty())
+  })
+}
+
+///|
+/// 与 show / pin / rm 一致：任一编号越界就整体失败，不写剪贴板。
+async test "command_copy: 多选中有越界编号时整体失败且不写" {
+  with_tmp_history(async fn(path) {
+    let written : Array[String] = []
+    let args = { ..default_args("copy"), positional: ["1", "9"], }
+    assert_eq(
+      command_copy(
+        args,
+        path~,
+        write=fn(text) {
+          written.push(text)
+          0
+        },
+        print=fn(_) { () },
+      ),
+      2,
+    )
+    assert_true(written.is_empty())
+  })
+}
