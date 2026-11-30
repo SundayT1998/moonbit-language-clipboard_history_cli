@@ -309,26 +309,40 @@ static int mtuck_read_native(mtuck_buffer *out) {
 }
 
 static int mtuck_write_native(const char *text, int32_t len) {
+  int rc = MTUCK_RC_WRITE_FAILED;
+  mtuck_objc_id value = NULL;
+  mtuck_objc_id pool = NULL;
+
   if (!mtuck_load_appkit()) {
     return MTUCK_RC_NO_BACKEND;
   }
+  /* 类型名等临时对象是 autorelease 的；和读路径一样开 pool，避免反复写剪贴板涨内存。 */
+  mtuck_objc_id pool_class = mtuck_get_class("NSAutoreleasePool");
+  if (pool_class != NULL) {
+    pool = mtuck_send(pool_class, "new");
+  }
+
   mtuck_objc_id pasteboard_class = mtuck_get_class("NSPasteboard");
   if (pasteboard_class == NULL) {
-    return MTUCK_RC_NO_BACKEND;
+    rc = MTUCK_RC_NO_BACKEND;
+    goto done;
   }
   mtuck_objc_id pasteboard = mtuck_send(pasteboard_class, "generalPasteboard");
   if (pasteboard == NULL) {
-    return MTUCK_RC_NO_DISPLAY;
+    rc = MTUCK_RC_NO_DISPLAY;
+    goto done;
   }
   mtuck_objc_id string_class = mtuck_get_class("NSString");
   if (string_class == NULL) {
-    return MTUCK_RC_NO_BACKEND;
+    rc = MTUCK_RC_NO_BACKEND;
+    goto done;
   }
   if (memchr(text, '\0', (size_t)len) != NULL) {
-    return MTUCK_RC_WRITE_FAILED;
+    rc = MTUCK_RC_WRITE_FAILED;
+    goto done;
   }
   /* [[NSString alloc] initWithBytes:len encoding:NSUTF8StringEncoding] */
-  mtuck_objc_id value = MTUCK_OBJ_CALL(
+  value = MTUCK_OBJ_CALL(
     mtuck_objc_id, mtuck_objc_id, mtuck_objc_sel, const void *, unsigned long,
     unsigned long)(
     MTUCK_OBJ_CALL(mtuck_objc_id, mtuck_objc_id, mtuck_objc_sel)(
@@ -338,7 +352,8 @@ static int mtuck_write_native(const char *text, int32_t len) {
     (unsigned long)len,
     4UL);
   if (value == NULL) {
-    return MTUCK_RC_WRITE_FAILED;
+    rc = MTUCK_RC_WRITE_FAILED;
+    goto done;
   }
   /* 类型名用字面量字符串，免去依赖 AppKit 的 NSPasteboardTypeString 常量。 */
   mtuck_objc_id type_name = MTUCK_OBJ_CALL(
@@ -347,15 +362,23 @@ static int mtuck_write_native(const char *text, int32_t len) {
     mtuck_register_name("stringWithUTF8String:"),
     "public.utf8-plain-text");
   if (type_name == NULL) {
-    mtuck_send(value, "release");
-    return MTUCK_RC_WRITE_FAILED;
+    rc = MTUCK_RC_WRITE_FAILED;
+    goto done;
   }
   mtuck_send(pasteboard, "clearContents");
   signed char ok = MTUCK_OBJ_CALL(
     signed char, mtuck_objc_id, mtuck_objc_sel, mtuck_objc_id, mtuck_objc_id)(
     pasteboard, mtuck_register_name("setString:forType:"), value, type_name);
-  mtuck_send(value, "release");
-  return ok ? MTUCK_RC_OK : MTUCK_RC_WRITE_FAILED;
+  rc = ok ? MTUCK_RC_OK : MTUCK_RC_WRITE_FAILED;
+
+done:
+  if (value != NULL) {
+    mtuck_send(value, "release");
+  }
+  if (pool != NULL) {
+    mtuck_send(pool, "drain");
+  }
+  return rc;
 }
 
 /* 变更计数原本放在 stub.c，里面也要解析同一组 objc 符号；挪到这里复用
