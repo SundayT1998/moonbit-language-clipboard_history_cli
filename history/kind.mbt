@@ -352,65 +352,126 @@ fn has_auth_header(text : String) -> Bool {
 }
 
 ///|
-/// 判定一段剪贴板文本的类型：单行优先看结构（URL / JWT / 私钥 / 密钥赋值），
-/// 多行只在最后一行是密钥赋值时才算密钥。
+/// 是否是 JWT：`eyJ` 前缀 + 恰好三段。对单行文本调用，多行由 `classify` 逐行处理。
+fn is_jwt(s : String) -> Bool {
+  starts_with_ci(s, "eyj") && s.split(".").count() == 3
+}
+
+///|
+/// `secret: xxx` / `api_key: xxx` / `password: xxx` 这类冒号赋值。
+/// 只认左值是单个词（无空白、长度合理）、右侧非空的行，避免误伤
+/// `note: hello` 这种自然语言，以及 URL 的 `http://`（左值含 `//` 不是单词）。
+fn has_colon_secret(s : String) -> Bool {
+  let chars = s.to_array()
+  let mut i = 0
+  while i < chars.length() {
+    let c = chars[i]
+    if c == ':' {
+      // 冒号左边必须是单词字符（含 `_`），且左边不能有空白
+      let mut start = i
+      while start > 0 {
+        let p = chars[start - 1]
+        if is_letter(p) || is_digit(p) || p == '_' {
+          start = start - 1
+        } else {
+          break
+        }
+      }
+      let key = if start < i { s[start:i].to_owned() } else { "" }
+      if key.length() > 0 &&
+        key.length() <= 32 &&
+        contains_keyword(key, sensitive_keywords()) {
+        // 右侧跳过空格 / 引号后要有内容，且左端紧邻冒号不能是空白
+        let mut value = i + 1
+        while value < chars.length() &&
+              (
+                chars[value] == ' ' ||
+                chars[value] == '\t' ||
+                chars[value] == '"' ||
+                chars[value] == '\''
+              ) {
+          value = value + 1
+        }
+        if value < chars.length() && chars[value] != ' ' && chars[value] != '\t' {
+          return true
+        }
+      }
+    }
+    i = i + 1
+  }
+  false
+}
+
+///|
+/// 单行分类：URL / JWT / 私钥 / 密钥赋值等结构判定。
+fn classify_line(line : String) -> Kind {
+  if contains_any_ci(line, ["-----begin", "private key"]) {
+    return secret_kind
+  }
+  // 敏感子串优先于 URL / DSN 结构判定：`https://x/?token=...`、
+  // `authorization: bearer ...`、裸 `sk-...` 都必须在打码范围内。
+  if has_secret_token(line) ||
+    contains_any_ci(line, ["token=", "token:", "password=", "passwd="]) {
+    return secret_kind
+  }
+  // `Authorization: Bearer <token>` 头无论 token 长短都算密钥；
+  // 裸 `bearer ` 的 20 字符下限只适用于没有头字段的自然语言文本。
+  if has_auth_header(line) {
+    return secret_kind
+  }
+  let first = match line.split(" ").next() {
+    Some(w) => w
+    None => line
+  }
+  let scheme = scheme_of_token(first)
+  if scheme != "" {
+    // `scheme://user:pass@host` 的连接串算密钥，纯 URL（`mailto:` 等）不算
+    if first.contains("://") && has_userinfo(first) {
+      return secret_kind
+    }
+    let plain : Array[String] = ["http", "https", "ftp", "file", "mailto"]
+    if plain.contains(scheme) {
+      return { label: "url", is_secret: false, }
+    }
+    return { label: "dsn", is_secret: false, }
+  }
+  if is_jwt(line) {
+    return { label: "jwt", is_secret: true, }
+  }
+  match line.find("=") {
+    Some(eq) if eq > 0 =>
+      // 键名按单词匹配：`task=` 里的 `sk` 不算敏感键
+      if contains_keyword(line[:eq].to_owned(), sensitive_keywords()) {
+        return secret_kind
+      }
+    _ => ()
+  }
+  if has_colon_secret(line) {
+    return secret_kind
+  }
+  text_kind
+}
+
+///|
+/// 判定一段剪贴板文本的类型。多行文本逐行分类，任一行命中密钥就整条打码；
+/// 否则保持旧规则：多行不做 URL / JWT 的整体结构判定。
 pub fn classify(text : String) -> Kind {
   let trimmed = text.trim()
   if trimmed.is_empty() {
     return { label: "empty", is_secret: false, }
   }
+  if !trimmed.contains("\n") {
+    return classify_line(trimmed.to_owned())
+  }
+  // 私钥块仍然整段识别；JWT 与赋值按行扫描。
   if contains_any_ci(trimmed, ["-----begin", "private key"]) {
     return secret_kind
   }
-  // 敏感子串优先于 URL / DSN 结构判定：`https://x/?token=...`、
-  // `authorization: bearer ...`、裸 `sk-...` 都必须在打码范围内。
-  if has_secret_token(trimmed.to_owned()) ||
-    contains_any_ci(trimmed, ["token=", "token:", "password=", "passwd="]) {
-    return secret_kind
-  }
-  // `Authorization: Bearer <token>` 头无论 token 长短都算密钥；
-  // 裸 `bearer ` 的 20 字符下限只适用于没有头字段的自然语言文本。
-  if has_auth_header(trimmed.to_owned()) {
-    return secret_kind
-  }
-  let words = sensitive_keywords()
-  if !trimmed.contains("\n") {
-    let first = match trimmed.split(" ").next() {
-      Some(w) => w
-      None => trimmed
+  for line in trimmed.split("\n") {
+    let kind = classify_line(line.to_owned())
+    if kind.is_secret {
+      return secret_kind
     }
-    let scheme = scheme_of_token(first)
-    if scheme != "" {
-      // `scheme://user:pass@host` 的连接串算密钥，纯 URL（`mailto:` 等）不算
-      if first.contains("://") && has_userinfo(first) {
-        return secret_kind
-      }
-      let plain : Array[String] = ["http", "https", "ftp", "file", "mailto"]
-      if plain.contains(scheme) {
-        return { label: "url", is_secret: false, }
-      }
-      return { label: "dsn", is_secret: false, }
-    }
-    if starts_with_ci(trimmed, "eyj") && trimmed.split(".").count() == 3 {
-      return { label: "jwt", is_secret: true, }
-    }
-    match trimmed.find("=") {
-      Some(eq) if eq > 0 =>
-        // 键名按单词匹配：`task=` 里的 `sk` 不算敏感键
-        if contains_keyword(trimmed[:eq].to_owned(), words) {
-          return secret_kind
-        }
-      _ => ()
-    }
-    return text_kind
-  }
-  let lines = trimmed.split("\n").collect()
-  let last = match lines.get(lines.length() - 1) {
-    Some(line) => line
-    None => trimmed
-  }
-  if last.contains("=") && contains_keyword(last.to_owned(), words) {
-    return secret_kind
   }
   text_kind
 }

@@ -56,6 +56,14 @@ test "decode 跳过数值解析失败与空行" {
 }
 
 ///|
+test "decode 跳过非法布尔值与空类型标签" {
+  let data = "mtuck-history\t1\n2\t1\tyes\ttext\t0\tbad-pin\n3\t1\t0\ttext\tmaybe\tbad-secret\n4\t1\t0\t\t0\tbad-kind\n5\t1\t0\ttext\t0\tgood\n"
+  let h = decode(data)
+  assert_eq(h.len(), 1)
+  assert_eq(h.get(0).unwrap().text, "good")
+}
+
+///|
 test "decode 空数据与只有表头" {
   assert_eq(decode("").len(), 0)
   assert_eq(decode("mtuck-history\t1\n").len(), 0)

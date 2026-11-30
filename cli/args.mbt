@@ -136,6 +136,9 @@ fn parse_args(argv : Array[String]) -> Result[Args, String] {
         return Err("mtuck: 选项 `\{name}` 不接受取值")
       } else if arg == "-f" || arg == "--full" {
         parsed = { ..parsed, full: true, }
+      } else if arg == "--include-pinned" {
+        // `clear` 的语义开关：连固定条目一起删。保留 `-f` 别名兼容。
+        parsed = { ..parsed, full: true, }
       } else if arg == "-p" || arg == "--pinned" {
         parsed = { ..parsed, pinned_only: true, }
       } else if arg == "--json" {
@@ -173,8 +176,8 @@ fn allowed_options(command : String) -> Array[String]? {
       // show 的 `-f` 决定是否显示密钥原文
       Some(["-f", "--full"])
     "copy" | "cp" | "pin" | "unpin" | "rm" | "remove" => Some([])
-    // clear 的 `-f` 表示连固定条目一起删
-    "clear" => Some(["-f", "--full"])
+    // clear 的 `--include-pinned` / `-f` 表示连固定条目一起删
+    "clear" => Some(["-f", "--full", "--include-pinned"])
     "watch" => Some(["-i", "--interval"])
     "stats" => Some(["--json"])
     _ => None
@@ -252,6 +255,8 @@ fn print_help() -> Unit {
     #|  -n, --limit <k>  list 最多显示 k 条（默认 20，0 表示全部）
     #|  -i, --interval <ms>  watch 轮询间隔（默认 400ms）
     #|  -f, --full       显示完整内容，不打码不截断 (--json 输出同样生效)
+    #|                   clear 下为别名，等价于 --include-pinned
+    #|  --include-pinned clear 连固定条目一起删
     #|  -p, --pinned     只显示固定条目
     #|  -q, --query <s>  按子串过滤
     #|      --json       以 JSON 数组输出

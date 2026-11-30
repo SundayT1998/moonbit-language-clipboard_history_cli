@@ -19,6 +19,9 @@
     - name: moon test
       script: moon test --target native
 
+    - name: moon build --release
+      script: moon build --release --target native
+
 
 "**":
   push:

@@ -101,7 +101,7 @@ mtuck list -q moon   # 按子串搜索
 | `mtuck copy <n>` | `cp` | 把第 n 条写回系统剪贴板 |
 | `mtuck pin <n>` / `unpin <n>` | | 固定 / 取消固定条目 |
 | `mtuck rm <n>` | `remove` | 删除条目 |
-| `mtuck clear` | | 清空历史（默认保留固定条目，`-f` 全清） |
+| `mtuck clear` | | 清空历史（默认保留固定条目，`--include-pinned` / `-f` 连固定也删） |
 | `mtuck stats` | | 条目数、固定数、疑似密钥数、总字符 / 总字节、类型分布 |
 | `mtuck help` / `version` | `-h` / `--help`、`--version` | 帮助 / 版本号 |
 
@@ -109,7 +109,42 @@ mtuck list -q moon   # 按子串搜索
 需要剪贴板后端的只有 `watch` 和 `copy`，其余命令在没有图形服务器的环境里也能用。
 完整选项、环境变量、`--json` 输出格式与退出码见 [docs/commands.md](docs/commands.md)。
 
-更多文档（工作原理与存储格式、开发指南、开机自启）见 [docs/](docs/)，贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+## 工作原理
+
+`watch` 常驻轮询系统剪贴板（macOS / Windows 用变更计数快路径，Linux 读文本比对），
+每次变化立刻按当前规则判定类型、去重合并，并「写临时文件 + rename」落盘到 `history.tsv`。
+历史头部永远是最新一条，编号即位置；固定条目不参与去重与上限淘汰。
+`list` / `show` / `stats` 等命令直接读这份纯文本历史，并在读取后统一按当前规则重判旧条目，
+所以同一条内容在各命令里看到的 `kind` / `secret` 一致。
+密钥类内容默认打码，`-f` 才显示原文；`--json` 输出带 `redacted` 标记，便于脚本消费。
+详见 [docs/internals.md](docs/internals.md)。
+
+## 项目结构
+
+```
+cmd/main/   可执行入口，只把参数交给 cli
+cli/        参数解析、子命令、终端展示、文件读写与 JSON 输出
+history/    纯逻辑：历史模型、类型判定、TSV 编解码（无 I/O）
+watch/      剪贴板轮询器，读取器可注入
+platform/   平台能力：原生变更计数与系统剪贴板后端
+docs/       命令参考、内部原理、开发指南、开机自启
+```
+
+依赖方向单向：`cmd/main` → `cli` → `watch` / `history`，`watch` → `platform`；
+`history` 不依赖任何 I/O，可独立测试。详见 [docs/development.md](docs/development.md)。
+
+## 已知限制
+
+- 历史文件是**明文**的：识别为密钥的条目也以原文落盘，只是显示时打码；
+  目录权限 0700、文件 0600，分享目录或备份前请留意。
+- 剪贴板属于图形服务器能力：没有可连接的 X11 / Wayland 会话时，`watch` / `copy`
+  会报错退出；只有这两个命令需要图形会话，其余命令在纯 SSH / 容器中照常可用。
+- Linux 后端依赖外部命令（`wl-clipboard` 或 `xclip` / `xsel`），并限定 1 MiB 以内的文本内容。
+- 历史上限 1000 条：超限时丢最旧的未固定条目；全部固定时列表可超过该上限，不强制淘汰固定条目。
+- 容量常量（1000 条、单条 256 KiB）目前硬编码，CLI 不提供调整选项。
+- 图片、模糊搜索、交互式选择、历史加密尚未实现，见下方路线图。
+
+更多文档见 [docs/](docs/)，贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 路线图
 

@@ -136,13 +136,17 @@ async fn save_to(
 /// 从给定路径读历史：文件不存在返回空历史，读失败返回 `Err`。
 ///
 /// 读失败绝不能当成空历史——读-改-写命令会把空历史写回，直接清空用户数据。
+/// 读成功后统一按当前规则重判未标记为密钥的条目，`list` / `stats` / `show`
+/// 等命令看到的类型与 `secret` 标记始终一致。
 async fn read_from(path : String) -> Result[@history.History, String] {
   let exists = @fs.exists(path) catch { e => return Err(e.to_string()) }
   if !exists {
     return Ok(@history.History::new())
   }
   let raw = @fs.read_text(path) catch { e => return Err(e.to_string()) }
-  Ok(@history.decode(raw))
+  let history = @history.decode(raw)
+  history.reclassify()
+  Ok(history)
 }
 
 ///|
@@ -160,12 +164,21 @@ async fn load_from(path : String) -> @history.History {
 async fn with_history(
   action : async (@history.History) -> Unit,
 ) -> Result[Unit, String] {
-  let history = match load() {
+  read_modify_write_at(history_path(), action)
+}
+
+///|
+/// 显式路径版：读失败立刻返回 `Err`，绝不把空历史交给会写盘的回调。
+async fn read_modify_write_at(
+  path : String,
+  action : async (@history.History) -> Unit,
+) -> Result[Unit, String] {
+  let history = match read_from(path) {
     Ok(history) => history
     Err(msg) => return Err(msg)
   }
   action(history)
-  if save(history) {
+  if save_at(history, path) {
     Ok(())
   } else {
     Err("历史没有写入磁盘")

@@ -46,7 +46,7 @@
 | `-n, --limit <k>` | `list` | 最多显示 k 条（默认 20，`0` 表示全部） |
 | `-i, --interval <ms>` | `watch` | 轮询间隔毫秒（1–60000，默认 400；`-n` 在 `watch` 下不生效） |
 | `-f, --full` | `list` / `show` | 显示完整内容：不截断、不给密钥打码 |
-| `-f` | `clear` | 连固定条目一起删 |
+| `--include-pinned` / `-f` | `clear` | 连固定条目一起删（`--include-pinned` 是推荐写法，`-f` 保留兼容） |
 | `-p, --pinned` | `list` | 只看固定条目 |
 | `-q, --query <s>` | `list` | 子串过滤（区分大小写） |
 | `--json` | `list` / `stats` | 输出 JSON，便于脚本消费 |
@@ -85,9 +85,10 @@ $ mtuck stats --json
 
 `list --json` 是一个**单行**数组（没有换行、没有缩进），每个元素都带 `redacted`：
 密钥类条目在默认输出里被打了码，这个字段为 `true`；配合 `-f` 时输出原文，字段为 `false`。
-`stats --json` 里的 `kinds` 直接按历史文件里记录的标签计数，键名就是 `kind` 的取值
-（`text`、`url`、`dsn`、`jwt`、`secret`、`empty`）。`list` 会先按当前规则重新判定标签，
-`stats` 不会——两者对旧版本写入的条目可能出现不同的 `kind` 统计。
+`stats --json` 里的 `kinds` 按当前规则重新判定后的标签计数，键名就是 `kind` 的取值
+（`text`、`url`、`dsn`、`jwt`、`secret`、`empty`）。所有读历史文件的命令都会在读取后
+统一重判未标记为密钥的条目，所以 `list --json` 与 `stats --json` 对同一条历史给出的
+`kind` / `secret` 始终一致。
 
 ### 退出码
 

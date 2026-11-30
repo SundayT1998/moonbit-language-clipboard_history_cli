@@ -112,6 +112,17 @@ pub fn decode(data : String) -> History {
     if ts is None || hits is None {
       continue
     }
+    // 布尔列只接受 "0" / "1"；其他值按坏行跳过，不再静默降级成 false。
+    if cols[2] != "0" && cols[2] != "1" {
+      continue
+    }
+    if cols[4] != "0" && cols[4] != "1" {
+      continue
+    }
+    // 类型标签不能为空；空标签意味着数据损坏，重判前无法可靠展示。
+    if cols[3].to_owned().is_empty() {
+      continue
+    }
     // 文本里可能有 TAB，所以只切前五列，后面的全部拼回文本
     let raw_text = StringBuilder()
     for i in 5..<cols.length() {
