@@ -46,9 +46,9 @@
 | 选项 | 适用命令 | 说明 |
 | --- | --- | --- |
 | `-n, --limit <k>` | `list` | 最多显示 k 条（默认 20，`0` 表示全部） |
-| `-i, --interval <ms>` | `watch` | 轮询间隔毫秒（1–60000，默认 400；`-n` 在 `watch` 下不生效） |
+| `-i, --interval <ms>` | `watch` | 轮询间隔毫秒（1–60000，默认 400；`watch` 不接受 `-n`，传了按用法错误退出） |
 | `-f, --full` | `list` / `show` | 显示完整内容：不截断、不给密钥打码 |
-| `--include-pinned` / `-f` | `clear` | 连固定条目一起删（`--include-pinned` 是推荐写法，`-f` 保留兼容） |
+| `--include-pinned` / `-f` / `--full` | `clear` | 连固定条目一起删（`--include-pinned` 是推荐写法，`-f` / `--full` 保留兼容） |
 | `-p, --pinned` | `list` | 只看固定条目 |
 | `-q, --query <s>` | `list` | 子串过滤（区分大小写） |
 | `--json` | `list` / `stats` | 输出 JSON，便于脚本消费 |

@@ -101,7 +101,7 @@ mtuck list -q moon   # 按子串搜索
 | `mtuck copy <n>` | `cp` | 把第 n 条写回系统剪贴板（支持多选 / 区间，按顺序写入，最后一条胜出） |
 | `mtuck pin <n>` / `unpin <n>` | | 固定到固定段末尾 / 取消固定并移到未固定段顶部 |
 | `mtuck rm <n>` | `remove` | 删除条目 |
-| `mtuck clear` | | 清空历史（默认保留固定条目，`--include-pinned` / `-f` 连固定也删） |
+| `mtuck clear` | | 清空历史（默认保留固定条目，`--include-pinned` / `-f` / `--full` 连固定也删） |
 | `mtuck stats` | | 条目数、固定数、疑似密钥数、总字符 / 总字节、类型分布 |
 | `mtuck help` / `version` | `-h` / `--help`、`--version` | 帮助 / 版本号 |
 
