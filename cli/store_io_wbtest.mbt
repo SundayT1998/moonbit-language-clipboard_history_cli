@@ -214,11 +214,19 @@ async test "load_from 读失败返回 Err，不再静默降级成空历史" {
 }
 
 ///|
-/// 在不可能写进去的路径上调用 `save_to`：`/dev/null` 是文件，不能再当目录用。
+/// 在不可能写进去的路径上调用 `save_to`：把目标放在一个已有的普通文件下面，
+/// 这个目录无法创建，写 `.tmp` 必然失败。
+/// 不能用 `/dev/null`——Windows 上没有这个设备，`mkdir` 反而会成功。
 async test "save_to 写失败时返回 false" {
-  let h = @history.History::new()
-  h.push("x", 1L) |> ignore
-  assert_false(save_to(h, "/dev/null/history.tsv", "/dev/null"))
+  path_roundtrip(async fn(path) {
+    let h = @history.History::new()
+    h.push("x", 1L) |> ignore
+    let dir = path[:path.rev_find("/").unwrap()].to_owned()
+    @fs.mkdir(dir, recursive=true)
+    let blocker = "\{dir}/not-a-directory"
+    @fs.write_text(blocker, "just a file")
+    assert_false(save_to(h, "\{blocker}/history.tsv", blocker))
+  })
 }
 
 ///|

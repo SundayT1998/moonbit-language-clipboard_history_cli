@@ -130,8 +130,11 @@ async test "run_inner stats --json: stdout 是一行可解析 JSON，分类与 l
         }
       _ => abort("stats --json 的 stdout 不是 JSON 对象")
     }
-    // stats 输出的是真实存储路径，不是纯函数里随意传进去的值
-    assert_true(stdout.contains(path), msg="stats --json 的 path 字段不对")
+    // stats 输出的是真实存储路径，不是纯函数里随意传进去的值。
+    // 不能用字符串包含来判断：Windows 上 path 里的反斜杠会被 JSON 转义成 `\\`。
+    // 这里按 data_dir() 的规则重建期望值（capture_stdout 把 MTUCK_DIR 指到了 path 的目录）。
+    let expected = "\{path[:path.rev_find("/").unwrap()].to_owned()}/history.tsv"
+    assert_eq(string_field(parsed, "path"), expected)
   })
 }
 

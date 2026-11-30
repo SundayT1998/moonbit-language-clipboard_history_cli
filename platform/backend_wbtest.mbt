@@ -114,6 +114,8 @@ test "socket_path_candidates 只认本地 display 的真实 socket" {
 
 ///|
 test "path_dirs 会丢掉空段" {
-  assert_eq(path_dirs("/usr/bin::/bin:"), ["/usr/bin", "/bin"])
+  // PATH 的分隔符随平台变：Windows 是 `;`，Unix 是 `:`。
+  let sep = if os_name() == "windows" { ";" } else { ":" }
+  assert_eq(path_dirs("/usr/bin\{sep}\{sep}/bin\{sep}"), ["/usr/bin", "/bin"])
   assert_eq(path_dirs(""), [])
 }
