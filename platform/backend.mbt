@@ -41,8 +41,6 @@ pub(all) enum BackendError {
   MissingTools(String)
   /// 图形会话存在，但 socket 连不上（服务器已退出、`DISPLAY` 指错）
   DisplayUnreachable(String)
-  /// 不认识的平台
-  UnsupportedPlatform
 }
 
 ///|
@@ -63,10 +61,6 @@ pub impl Show for BackendError with fn output(self, logger) {
       logger.write_string(
         "图形服务器的地址设了，但连不上：\{detail}。\n" +
         "常见原因是进程跑在别的 X server 里、Xvfb 已经退出，或者 ssh 忘了带 -X。",
-      )
-    UnsupportedPlatform =>
-      logger.write_string(
-        "这个平台没有可用的剪贴板后端；mtuck 支持 Windows、macOS 和带图形会话的 Linux。",
       )
   }
 }
@@ -89,8 +83,6 @@ pub impl Show for Availability with fn output(self, logger) {
 ///|
 /// 探测用的环境快照。字段都是“从系统里读到的原始事实”，不含判断。
 pub(all) struct Env {
-  /// 平台名，与 `@platform.@os` 的取名一致：`windows` / `macos` / `linux`
-  platform : String
   /// 系统里有原生剪贴板 API 时的名字（Windows 为 `Windows`，macOS 为 `AppKit`）
   native : String
   /// `PATH` 里能找到的命令

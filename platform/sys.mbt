@@ -64,7 +64,6 @@ pub fn current_env() -> Env {
   let x11 = @env.get_env_var("DISPLAY").filter(fn(d) { d != "" })
   let wayland = @env.get_env_var("WAYLAND_DISPLAY").filter(fn(d) { d != "" })
   Env::{
-    platform: os_name(),
     native,
     has_command: fn(name) { is_command_in(dirs, name) },
     x11_display: x11,

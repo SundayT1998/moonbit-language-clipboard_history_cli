@@ -1,7 +1,6 @@
 ///|
 /// 造一个环境快照：`commands` 里的命令在 `PATH` 里，`alive` 里的 socket 存在。
 fn env(
-  platform~ : String = "linux",
   native~ : String = "",
   commands~ : Array[String] = [],
   x11~ : String? = None,
@@ -9,7 +8,6 @@ fn env(
   alive~ : Array[String] = [],
 ) -> Env {
   Env::{
-    platform,
     native,
     has_command: fn(name) { commands.contains(name) },
     x11_display: x11,
@@ -20,9 +18,9 @@ fn env(
 
 ///|
 test "原生 API 优先：Windows / macOS 不需要外部命令" {
-  let win = detect(env(platform="windows", native="Windows"))
+  let win = detect(env(native="Windows"))
   assert_true(win is Ready(Native("Windows")))
-  let mac = detect(env(platform="macos", native="AppKit", commands=["xclip"]))
+  let mac = detect(env(native="AppKit", commands=["xclip"]))
   assert_true(mac is Ready(Native("AppKit")))
 }
 
