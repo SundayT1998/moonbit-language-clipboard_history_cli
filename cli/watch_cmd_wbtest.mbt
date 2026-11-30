@@ -37,6 +37,71 @@ async test "run_watch 停止时把最新历史落盘" {
 }
 
 ///|
+async test "run_watch 保存失败时返回失败" {
+  let history = @history.History::new()
+  let stop = Ref(false)
+  let reads = Ref(0)
+  let watcher = @watch.Watcher::new(
+    fn() {
+      reads.val = reads.val + 1
+      if reads.val >= 3 {
+        stop.val = true
+        Ok(None)
+      } else {
+        Ok(Some("change-\{reads.val}"))
+      }
+    },
+    token=fn() { None },
+  )
+  let failed = run_watch(
+    history,
+    watcher,
+    0,
+    stop=fn() { stop.val },
+    save_history=fn(_) { false },
+    print=fn(_) { () },
+  )
+  assert_true(failed)
+}
+
+///|
+async test "run_watch 连续快速变更且落盘较慢时仍保存最新内容" {
+  let history = @history.History::new()
+  let saved = Ref(@history.History::new())
+  let stop = Ref(false)
+  let reads = Ref(0)
+  let watcher = @watch.Watcher::new(
+    fn() {
+      let i = reads.val
+      reads.val = i + 1
+      if i < 6 {
+        Ok(Some("item-\{i}"))
+      } else {
+        stop.val = true
+        Ok(None)
+      }
+    },
+    token=fn() { None },
+  )
+  let failed = run_watch(
+    history,
+    watcher,
+    0,
+    stop=fn() { stop.val },
+    save_history=async fn(h) {
+      // 让消费者慢于生产者，尽量触发队列满后的 latest / dirty 兜底
+      @async.sleep(2)
+      saved.val = h
+      true
+    },
+    print=fn(_) { () },
+  )
+  assert_false(failed)
+  assert_eq(saved.val.len(), 6)
+  assert_eq(saved.val.get(0).unwrap().text, "item-5")
+}
+
+///|
 /// `copy` 走统一编号语法：多选 / 区间按给定顺序依次写剪贴板，最后一次胜出，
 /// 并逐条打印“已写回”。
 async test "command_copy: 多选按顺序写回，最后一条胜出" {
@@ -64,6 +129,32 @@ async test "command_copy: 多选按顺序写回，最后一条胜出" {
 
 ///|
 /// 区间语法同样可用于 `copy`，解析顺序即写入顺序。
+async test "command_copy: 中途写剪贴板失败时返回非 0，仍继续写后续条目" {
+  with_tmp_history(async fn(path) {
+    let written : Array[String] = []
+    let printed : Array[String] = []
+    let args = { ..default_args("copy"), positional: ["0", "1", "2"], }
+    let code = command_copy(
+      args,
+      path~,
+      write=fn(text) {
+        written.push(text)
+        // #1 是 password=hunter2，模拟一次写剪贴板失败
+        if text == "password=hunter2" {
+          1
+        } else {
+          0
+        }
+      },
+      print=fn(s) { printed.push(s) },
+    )
+    assert_eq(code, 1)
+    assert_eq(written, ["pinned note", "password=hunter2", "git status"])
+    assert_eq(printed, ["已写回剪贴板：#0", "已写回剪贴板：#2"])
+  })
+}
+
+///|
 async test "command_copy: 区间退化为单条与多条均按编号顺序写回" {
   with_tmp_history(async fn(path) {
     let written : Array[String] = []
