@@ -31,8 +31,6 @@
 #endif
 #elif defined(__APPLE__)
 #include <dlfcn.h>
-#include <objc/message.h>
-#include <objc/runtime.h>
 #else
 #include <errno.h>
 #include <fcntl.h>
@@ -187,15 +185,36 @@ static int mtuck_write_native(const char *text, int32_t len) {
 #elif defined(__APPLE__)
 /* ----------------------------------------------------------------- AppKit */
 
-/* 编译期没有 AppKit 头文件时，用 objc runtime 直接发消息。
- * AppKit 默认不在进程里，objc_getClass 会返回 NULL；首次使用前显式
- * dlopen 加载 framework，并调用 NSApplicationLoad() 初始化 AppKit。 */
+/* 链接期不依赖 libobjc / AppKit：两者都在运行时 dlopen。
+ * objc_getClass / sel_registerName / objc_msgSend 也用 dlsym 取函数指针，
+ * 这样 /usr/bin/cc 不会因 Objective-C 符号未定义而失败（macOS runner
+ * 默认不传 -lobjc，而 moon.pkg 的链接参数又不能按操作系统区分）。 */
+typedef void *mtuck_objc_id;
+typedef void *mtuck_objc_sel;
 
+#define MTUCK_OBJ_CALL(ret, ...) ((ret (*)(__VA_ARGS__))mtuck_msg_send)
+
+static mtuck_objc_id (*mtuck_get_class)(const char *) = NULL;
+static mtuck_objc_sel (*mtuck_register_name)(const char *) = NULL;
+static void *mtuck_msg_send = NULL;
 static int mtuck_appkit_loaded = 0;
 
 static int mtuck_load_appkit(void) {
   if (mtuck_appkit_loaded) {
     return 1;
+  }
+  void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY);
+  if (objc == NULL) {
+    return 0;
+  }
+  mtuck_get_class =
+    (mtuck_objc_id(*)(const char *))dlsym(objc, "objc_getClass");
+  mtuck_register_name =
+    (mtuck_objc_sel(*)(const char *))dlsym(objc, "sel_registerName");
+  mtuck_msg_send = dlsym(objc, "objc_msgSend");
+  if (mtuck_get_class == NULL || mtuck_register_name == NULL ||
+      mtuck_msg_send == NULL) {
+    return 0;
   }
   void *handle = dlopen(
     "/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY);
@@ -211,8 +230,9 @@ static int mtuck_load_appkit(void) {
   return 1;
 }
 
-static id mtuck_send(id receiver, const char *selector) {
-  return ((id(*)(id, SEL))objc_msgSend)(receiver, sel_registerName(selector));
+static mtuck_objc_id mtuck_send(mtuck_objc_id receiver, const char *selector) {
+  return MTUCK_OBJ_CALL(mtuck_objc_id, mtuck_objc_id, mtuck_objc_sel)(
+    receiver, mtuck_register_name(selector));
 }
 
 static int mtuck_read_native(mtuck_buffer *out) {
@@ -221,41 +241,46 @@ static int mtuck_read_native(mtuck_buffer *out) {
   if (!mtuck_load_appkit()) {
     return MTUCK_RC_NO_BACKEND;
   }
-  Class pasteboard_class = objc_getClass("NSPasteboard");
+  mtuck_objc_id pasteboard_class = mtuck_get_class("NSPasteboard");
   if (pasteboard_class == NULL) {
     return MTUCK_RC_NO_BACKEND;
   }
-  id pasteboard = mtuck_send((id)pasteboard_class, "generalPasteboard");
+  mtuck_objc_id pasteboard = mtuck_send(pasteboard_class, "generalPasteboard");
   if (pasteboard == NULL) {
     return MTUCK_RC_NO_DISPLAY;
   }
 
   /* 这一层调用的都是 returns-retained / autorelease 的对象，
    * 每次读剪贴板都开一个 pool 收掉，watch 轮询才不会涨内存。 */
-  Class pool_class = objc_getClass("NSAutoreleasePool");
-  id pool = pool_class != NULL ? mtuck_send((id)pool_class, "new") : NULL;
+  mtuck_objc_id pool_class = mtuck_get_class("NSAutoreleasePool");
+  mtuck_objc_id pool = pool_class != NULL ? mtuck_send(pool_class, "new") : NULL;
 
   int rc = MTUCK_RC_READ_FAILED;
-  Class string_class = objc_getClass("NSString");
+  mtuck_objc_id string_class = mtuck_get_class("NSString");
   /* NSPasteboardTypeString 的实参就是字符串字面量。 */
-  id type_name = string_class != NULL
-                   ? ((id(*)(id, SEL, const char *))objc_msgSend)(
-                       (id)string_class,
-                       sel_registerName("stringWithUTF8String:"),
-                       "public.utf8-plain-text")
-                   : NULL;
+  mtuck_objc_id type_name =
+    string_class != NULL
+      ? MTUCK_OBJ_CALL(mtuck_objc_id, mtuck_objc_id, mtuck_objc_sel, const char *)(
+          string_class,
+          mtuck_register_name("stringWithUTF8String:"),
+          "public.utf8-plain-text")
+      : NULL;
   if (type_name != NULL) {
-    id text = ((id(*)(id, SEL, id))objc_msgSend)(
-      pasteboard, sel_registerName("stringForType:"), type_name);
+    mtuck_objc_id text = MTUCK_OBJ_CALL(
+      mtuck_objc_id, mtuck_objc_id, mtuck_objc_sel, mtuck_objc_id)(
+      pasteboard, mtuck_register_name("stringForType:"), type_name);
     if (text != NULL) {
       /* NSUTF8StringEncoding == 4 */
-      id data = ((id(*)(id, SEL, unsigned long))objc_msgSend)(
-        text, sel_registerName("dataUsingEncoding:"), (unsigned long)4);
+      mtuck_objc_id data = MTUCK_OBJ_CALL(
+        mtuck_objc_id, mtuck_objc_id, mtuck_objc_sel, unsigned long)(
+        text, mtuck_register_name("dataUsingEncoding:"), 4UL);
       if (data != NULL) {
-        unsigned long length =
-          ((unsigned long(*)(id, SEL))objc_msgSend)(data, sel_registerName("length"));
-        const char *bytes =
-          ((const char *(*)(id, SEL))objc_msgSend)(data, sel_registerName("bytes"));
+        unsigned long length = MTUCK_OBJ_CALL(
+          unsigned long, mtuck_objc_id, mtuck_objc_sel)(
+          data, mtuck_register_name("length"));
+        const char *bytes = MTUCK_OBJ_CALL(
+          const char *, mtuck_objc_id, mtuck_objc_sel)(
+          data, mtuck_register_name("bytes"));
         if (length <= (unsigned long)MTUCK_MAX_TEXT) {
           char *buf = (char *)malloc((size_t)length + 1);
           if (buf != NULL) {
@@ -282,15 +307,15 @@ static int mtuck_write_native(const char *text, int32_t len) {
   if (!mtuck_load_appkit()) {
     return MTUCK_RC_NO_BACKEND;
   }
-  Class pasteboard_class = objc_getClass("NSPasteboard");
+  mtuck_objc_id pasteboard_class = mtuck_get_class("NSPasteboard");
   if (pasteboard_class == NULL) {
     return MTUCK_RC_NO_BACKEND;
   }
-  id pasteboard = mtuck_send((id)pasteboard_class, "generalPasteboard");
+  mtuck_objc_id pasteboard = mtuck_send(pasteboard_class, "generalPasteboard");
   if (pasteboard == NULL) {
     return MTUCK_RC_NO_DISPLAY;
   }
-  Class string_class = objc_getClass("NSString");
+  mtuck_objc_id string_class = mtuck_get_class("NSString");
   if (string_class == NULL) {
     return MTUCK_RC_NO_BACKEND;
   }
@@ -298,28 +323,53 @@ static int mtuck_write_native(const char *text, int32_t len) {
     return MTUCK_RC_WRITE_FAILED;
   }
   /* [[NSString alloc] initWithBytes:len encoding:NSUTF8StringEncoding] */
-  id value = ((id(*)(id, SEL, const void *, unsigned long, unsigned long))objc_msgSend)(
-    ((id(*)(id, SEL))objc_msgSend)((id)string_class, sel_registerName("alloc")),
-    sel_registerName("initWithBytes:length:encoding:"),
+  mtuck_objc_id value = MTUCK_OBJ_CALL(
+    mtuck_objc_id, mtuck_objc_id, mtuck_objc_sel, const void *, unsigned long,
+    unsigned long)(
+    MTUCK_OBJ_CALL(mtuck_objc_id, mtuck_objc_id, mtuck_objc_sel)(
+      string_class, mtuck_register_name("alloc")),
+    mtuck_register_name("initWithBytes:length:encoding:"),
     text,
     (unsigned long)len,
-    (unsigned long)4);
+    4UL);
   if (value == NULL) {
     return MTUCK_RC_WRITE_FAILED;
   }
   /* 类型名用字面量字符串，免去依赖 AppKit 的 NSPasteboardTypeString 常量。 */
-  Class nsstring_class = objc_getClass("NSString");
-  id type_name = ((id(*)(id, SEL, const char *))objc_msgSend)(
-    (id)nsstring_class, sel_registerName("stringWithUTF8String:"), "public.utf8-plain-text");
+  mtuck_objc_id type_name = MTUCK_OBJ_CALL(
+    mtuck_objc_id, mtuck_objc_id, mtuck_objc_sel, const char *)(
+    string_class,
+    mtuck_register_name("stringWithUTF8String:"),
+    "public.utf8-plain-text");
   if (type_name == NULL) {
     mtuck_send(value, "release");
     return MTUCK_RC_WRITE_FAILED;
   }
   mtuck_send(pasteboard, "clearContents");
-  BOOL ok = ((BOOL(*)(id, SEL, id, id))objc_msgSend)(
-    pasteboard, sel_registerName("setString:forType:"), value, type_name);
+  signed char ok = MTUCK_OBJ_CALL(
+    signed char, mtuck_objc_id, mtuck_objc_sel, mtuck_objc_id, mtuck_objc_id)(
+    pasteboard, mtuck_register_name("setString:forType:"), value, type_name);
   mtuck_send(value, "release");
   return ok ? MTUCK_RC_OK : MTUCK_RC_WRITE_FAILED;
+}
+
+/* 变更计数原本放在 stub.c，里面也要解析同一组 objc 符号；挪到这里复用
+ * mtuck_load_appkit / 函数指针，stub.c 就完全不再引用 Objective-C runtime。 */
+uint64_t mtuck_clipboard_change_token(void) {
+  if (!mtuck_load_appkit()) {
+    return 0;
+  }
+  mtuck_objc_id pasteboard_class = mtuck_get_class("NSPasteboard");
+  if (pasteboard_class == NULL) {
+    return 0;
+  }
+  mtuck_objc_id pasteboard = mtuck_send(pasteboard_class, "generalPasteboard");
+  if (pasteboard == NULL) {
+    return 0;
+  }
+  long count = MTUCK_OBJ_CALL(long, mtuck_objc_id, mtuck_objc_sel)(
+    pasteboard, mtuck_register_name("changeCount"));
+  return (uint64_t)count;
 }
 
 #else

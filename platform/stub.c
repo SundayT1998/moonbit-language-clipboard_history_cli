@@ -1,4 +1,5 @@
-/* 平台“剪贴板变更计数”的 C 侧实现。
+/* 平台“剪贴板变更计数”的 C 侧实现（Windows / 非 Apple 平台）。
+ * macOS 的实现在 clipboard_backend.c，复用那里的 objc 函数指针。
  * 有原生接口就直接问系统，没有就返回 0 —— 上层收到 0 会退化成轮询读文本。 */
 #include <stdint.h>
 #include <signal.h>
@@ -28,47 +29,8 @@ int32_t mtuck_install_stop_handler(void) {
 int32_t mtuck_stop_requested(void) { return mtuck_stop_flag; }
 
 #if defined(__APPLE__)
-#include <dlfcn.h>
-#include <objc/message.h>
-#include <objc/runtime.h>
-
-/* 与 clipboard_backend.c 同样：先加载 AppKit，objc_getClass 才有意义。 */
-static int mtuck_appkit_loaded = 0;
-
-static int mtuck_load_appkit(void) {
-  if (mtuck_appkit_loaded) {
-    return 1;
-  }
-  void *handle = dlopen(
-    "/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY);
-  if (handle == NULL) {
-    return 0;
-  }
-  void (*load_fn)(void) = (void (*)(void))dlsym(handle, "NSApplicationLoad");
-  if (load_fn != NULL) {
-    load_fn();
-  }
-  mtuck_appkit_loaded = 1;
-  return 1;
-}
-
-uint64_t mtuck_clipboard_change_token(void) {
-  if (!mtuck_load_appkit()) {
-    return 0;
-  }
-  Class pbcls = objc_getClass("NSPasteboard");
-  if (pbcls == NULL) {
-    return 0;
-  }
-  SEL general = sel_registerName("generalPasteboard");
-  id pb = ((id(*)(id, SEL))objc_msgSend)((id)pbcls, general);
-  if (pb == NULL) {
-    return 0;
-  }
-  SEL change_count = sel_registerName("changeCount");
-  return (uint64_t)((long(*)(id, SEL))objc_msgSend)(pb, change_count);
-}
-
+/* macOS 的实现在 clipboard_backend.c：复用那里运行时解析的 objc 函数指针，
+ * 避免本文件也引用 Objective-C 符号，导致 native 链接需要 -lobjc。 */
 #elif defined(_WIN32)
 #include <windows.h>
 

@@ -12,5 +12,6 @@ pub fn change_token() -> UInt64? {
 }
 
 ///|
-/// 见 `stub.c`：拿不到原生接口时返回 0。
+/// 见 `stub.c`（Windows / 其他平台）与 `clipboard_backend.c`（macOS）：
+/// 拿不到原生接口时返回 0。
 extern "C" fn token_raw() -> UInt64 = "mtuck_clipboard_change_token"
