@@ -86,18 +86,31 @@ async fn command_pin(
           unique.push(idx)
         }
       }
+      // 逐个 pin/unpin 会移动条目，让后续原始下标指向别的条目；
+      // 这里按原始下标一次性改状态，再统一重排固定段与未固定段。
+      let pinned = []
+      let unpinned = []
       let mut changed = 0
-      for idx in unique {
-        let e = history.get(idx).unwrap()
-        if e.pinned != pin {
-          if pin {
-            history.pin(idx)
-          } else {
-            history.unpin(idx)
-          }
+      for i, e in history.entries {
+        let mut next = e
+        if unique.contains(i) && e.pinned != pin {
+          next = { ..e, pinned: pin, }
           changed = changed + 1
         }
+        if next.pinned {
+          pinned.push(next)
+        } else {
+          unpinned.push(next)
+        }
       }
+      let reordered = []
+      for e in pinned {
+        reordered.push(e)
+      }
+      for e in unpinned {
+        reordered.push(e)
+      }
+      history.entries = reordered
       if !save_at(history, path) {
         return 1
       }

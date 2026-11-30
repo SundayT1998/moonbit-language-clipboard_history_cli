@@ -124,6 +124,35 @@ async test "pin 把条目移到列表顶部，unpin 移到未固定段顶部" {
 }
 
 ///|
+async test "多选 pin / unpin 按原始编号操作，不因重排而改错条目" {
+  with_tmp_history(async fn(path) {
+    // 夹具：[P pinned note, U password, U git, U URL]
+    // pin 3,1：两条都应固定，且保持原有相对顺序
+    let pin_args = { ..default_args("pin"), positional: ["3", "1"], }
+    assert_eq(command_pin(pin_args, true, path~), 0)
+    let after_pin = load_expect(path)
+    assert_eq(after_pin.len(), 4)
+    assert_eq(after_pin.get(0).unwrap().text, "pinned note")
+    assert_eq(after_pin.get(1).unwrap().text, "password=hunter2")
+    assert_eq(after_pin.get(2).unwrap().text, "https://example.com/docs")
+    assert_true(after_pin.get(1).unwrap().pinned)
+    assert_true(after_pin.get(2).unwrap().pinned)
+
+    // unpin 0,2：取消的是原编号 0 与 2 对应的条目，而不是移动后的位置
+    let unpin_args = { ..default_args("unpin"), positional: ["0", "2"], }
+    assert_eq(command_pin(unpin_args, false, path~), 0)
+    let after_unpin = load_expect(path)
+    assert_eq(after_unpin.len(), 4)
+    assert_eq(after_unpin.get(0).unwrap().text, "password=hunter2")
+    assert_eq(after_unpin.get(1).unwrap().text, "pinned note")
+    assert_eq(after_unpin.get(2).unwrap().text, "https://example.com/docs")
+    assert_true(after_unpin.get(0).unwrap().pinned)
+    assert_false(after_unpin.get(1).unwrap().pinned)
+    assert_false(after_unpin.get(2).unwrap().pinned)
+  })
+}
+
+///|
 async test "command_show: 编号越界返回退出码 2，与 pin / rm 一致" {
   with_tmp_history(async fn(path) {
     // 下标的有效性取决于加载后的历史，这里直接换一份只有两条的文件
