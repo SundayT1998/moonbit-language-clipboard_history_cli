@@ -44,6 +44,13 @@ fn parse_i32(s : String) -> Int32? {
 }
 
 ///|
+/// 下一个参数是否看起来像选项，不能作为 `-n` / `-q` / `-i` 的取值吞掉。
+/// `-1` 是文档承诺的最新一条下标，`-` 是 stdin 惯例，都保留为合法取值。
+fn is_option_like(s : String) -> Bool {
+  s.length() > 1 && s.has_prefix("-") && s != "-1"
+}
+
+///|
 /// 取值占了几个 argv 位置：`-n 5` 占一个，`--limit=5` 不占。
 fn value_step(inline : String?) -> Int32 {
   match inline {
@@ -85,11 +92,12 @@ fn parse_args(argv : Array[String]) -> Result[Args, String] {
       let value_of = fn() -> String? {
         match inline_v {
           Some(v) => Some(v)
-          // `--` 是位置参数分隔符，不能被 `-q` / `-n` 这样的选项吞成取值，
-          // 否则后面的 `--json` 还会被当成选项解析。
+          // 下一个参数如果看起来像选项，就不能当成取值吞掉：
+          // 否则 `list -q -p` 会把 `-p` 当搜索词，`--query --json` 会静默
+          // 关掉 JSON 输出。用 `--query=xxx` 内联写法可以传以 `-` 开头的值。
           None =>
             match next_arg {
-              Some(v) if v != "--" => Some(v)
+              Some(v) if !is_option_like(v) => Some(v)
               _ => None
             }
         }

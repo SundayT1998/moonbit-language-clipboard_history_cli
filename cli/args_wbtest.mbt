@@ -85,9 +85,10 @@ test "parse_args 允许 -1 作为最新一条的下标" {
 
 ///|
 test "parse_args 不把 -q 的取值误判成选项" {
-  let a = ok(["list", "-q", "-secret"])
+  // 以 `-` 开头的值要用内联写法传；分开写会被当作下一个选项
+  let a = ok(["list", "--query=-secret"])
   assert_eq(a.query, Some("-secret"))
-  assert_true(parse_args(["list", "--query", "-secret"]) is Ok(_))
+  assert_true(parse_args(["list", "-q", "-secret"]) is Err(_))
 }
 
 ///|
@@ -178,4 +179,18 @@ test "parse_args 的间隔上限" {
 test "parse_args 不支持短选项与取值粘连" {
   // `-n5` 整体是未知选项，直接报错，不会误读成 `-n 5`
   assert_true(parse_args(["list", "-n5"]) is Err(_))
+}
+
+///|
+test "parse_args 不把下一个选项当成取值吞掉" {
+  // `-q -p` 应报缺值，而不是把 `-p` 当搜索词静默按过滤执行
+  assert_true(
+    parse_args(["list", "-q", "-p"]) is Err(msg) && msg.contains("取值"),
+  )
+  assert_true(parse_args(["list", "--query", "--json"]) is Err(_))
+  assert_true(parse_args(["list", "-n", "--json"]) is Err(_))
+  assert_true(parse_args(["watch", "-i", "-f"]) is Err(_))
+  // 用内联写法仍可传以 - 开头的值
+  assert_eq(ok(["list", "--query=-secret"]).query, Some("-secret"))
+  assert_true(parse_args(["list", "-q", "-secret"]) is Err(_))
 }
