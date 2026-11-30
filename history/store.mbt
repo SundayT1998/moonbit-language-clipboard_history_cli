@@ -6,7 +6,7 @@ pub(all) struct Entry {
   ts : Int64
   /// 重复复制次数
   hits : Int32
-  /// 固定条目不会被上限淘汰、也不参与同内容合并
+  /// 固定条目位于列表顶部，不会被上限淘汰、也不参与同内容合并
   pinned : Bool
   kind_label : String
   is_secret : Bool
@@ -52,7 +52,7 @@ pub fn summary(text : String, max_chars : Int32) -> String {
 }
 
 ///|
-/// 历史列表。头部是最新的一条。
+/// 历史列表。头部是固定条目（按固定顺序），其后是未固定条目（按最近使用顺序）。
 pub(all) struct History {
   mut entries : Array[Entry]
 }
@@ -73,7 +73,7 @@ pub fn History::is_empty(self : History) -> Bool {
 }
 
 ///|
-/// 清空。`keep_pinned` 为真时保留固定条目。
+/// 清空。`keep_pinned` 为真时保留固定条目（仍在列表顶部）。
 pub fn History::clear(self : History, keep_pinned~ : Bool = false) -> Unit {
   if keep_pinned {
     self.entries = self.entries.iter().filter(fn(e) { e.pinned }).collect()
@@ -83,12 +83,13 @@ pub fn History::clear(self : History, keep_pinned~ : Bool = false) -> Unit {
 }
 
 ///|
-/// 写入一条新内容，返回它最终的下标（0 = 最新）。
+/// 写入一条新内容，返回它最终的下标（固定条目在最前，0 = 第一条固定）。
+/// 新条目插到固定段之后、未固定段之前。
 ///
 /// 规则：
 /// - 空内容、超长内容忽略，返回 `None`；
-/// - 与最新一条相同 → hits + 1；
-/// - 与更早的未固定条目相同 → 合并（hits + 1）并提到最前；
+/// - 与未固定段第一条相同 → hits + 1；
+/// - 与更早的未固定条目相同 → 合并（hits + 1）并提到未固定段最前；
 /// - 固定条目不参与合并。
 pub fn History::push(
   self : History,
@@ -101,22 +102,27 @@ pub fn History::push(
     return None
   }
   let kind = classify(norm)
-  if !self.entries.is_empty() {
-    let head = self.entries[0]
+  // 未固定段的起点：新条目与合并结果都放到固定条目之后。
+  let mut unpinned_start = 0
+  while unpinned_start < self.entries.length() &&
+        self.entries[unpinned_start].pinned {
+    unpinned_start = unpinned_start + 1
+  }
+  if unpinned_start < self.entries.length() {
+    let head = self.entries[unpinned_start]
     if !head.pinned &&
       head.text == norm &&
       head.kind_label == kind.label &&
       head.is_secret == kind.is_secret {
-      self.entries[0] = { ..head, hits: head.hits + 1, }
-      return Some(0)
+      self.entries[unpinned_start] = { ..head, hits: head.hits + 1, }
+      return Some(unpinned_start)
     }
   }
-  // 不能用 `search_by`：它在满载（1000 条）且内容已在表里时返回的是被插入的
-  // 头部下标（`trim` 之后头部已换成新条目），合并分支会拿错对象并多删一条。
-  // 从 1 开始倒着扫：跳过头部，并且命中时删的是更靠后的重复项。
+  // 不能用 `search_by`：满载时它返回的可能不是要合并的那条，合并分支会拿错对象。
+  // 从未固定段尾部倒着扫，跳过未固定段第一条；命中时删的是更靠后的重复项。
   let mut merged : Int32? = None
   let mut i = self.entries.length() - 1
-  while i >= 1 {
+  while i > unpinned_start {
     let e = self.entries[i]
     if !e.pinned && e.text == norm && e.is_secret == kind.is_secret {
       merged = Some(i)
@@ -136,14 +142,14 @@ pub fn History::push(
         is_secret: kind.is_secret,
       }
       self.entries.remove(idx) |> ignore
-      self.entries.insert(0, fresh)
-      Some(0)
+      self.entries.insert(unpinned_start, fresh)
+      Some(unpinned_start)
     }
     None => {
       let entry = make_entry(norm, now_ms, kind)
-      self.entries.insert(0, entry)
+      self.entries.insert(unpinned_start, entry)
       self.trim()
-      Some(0)
+      Some(unpinned_start)
     }
   }
 }
@@ -240,11 +246,42 @@ pub fn History::remove_at(self : History, index : Int32) -> Unit {
 }
 
 ///|
-pub fn History::toggle_pin(self : History, index : Int32) -> Unit {
-  if index >= 0 && index < self.entries.length() {
-    let e = self.entries[index]
-    self.entries[index] = { ..e, pinned: !e.pinned, }
+/// 把条目固定到列表顶部。固定条目之间保持原有相对顺序，条目本身的内容与 hits 不变。
+/// 越界下标是安全的空操作。
+pub fn History::pin(self : History, index : Int32) -> Unit {
+  if index < 0 || index >= self.entries.length() {
+    return
   }
+  let e = self.entries[index]
+  if e.pinned {
+    return
+  }
+  self.entries.remove(index) |> ignore
+  // 新的固定条目放到现有固定段之后、未固定段之前，保持固定条目之间的既有顺序。
+  let mut insert_at = 0
+  while insert_at < self.entries.length() && self.entries[insert_at].pinned {
+    insert_at = insert_at + 1
+  }
+  self.entries.insert(insert_at, { ..e, pinned: true, })
+}
+
+///|
+/// 取消固定：从固定段移除，放到未固定条目的顶部（所有固定条目之后）。
+/// 越界下标是安全的空操作。
+pub fn History::unpin(self : History, index : Int32) -> Unit {
+  if index < 0 || index >= self.entries.length() {
+    return
+  }
+  let e = self.entries[index]
+  if !e.pinned {
+    return
+  }
+  self.entries.remove(index) |> ignore
+  let mut insert_at = 0
+  while insert_at < self.entries.length() && self.entries[insert_at].pinned {
+    insert_at = insert_at + 1
+  }
+  self.entries.insert(insert_at, { ..e, pinned: false, })
 }
 
 ///|

@@ -3,7 +3,7 @@ test "encode/decode 往返" {
   let h = History::new()
   h.push("multi\nline\ttext", 1700000000000L) |> ignore
   h.push("password=secret", 1700000001000L) |> ignore
-  h.toggle_pin(0)
+  h.pin(0)
   let text = encode(h)
   let back = decode(text)
   assert_eq(back.len(), 2)
@@ -12,6 +12,7 @@ test "encode/decode 往返" {
   assert_true(e.pinned)
   assert_true(e.is_secret)
   assert_eq(back.get(1).unwrap().text, "multi\nline\ttext")
+  assert_false(back.get(1).unwrap().pinned)
   assert_eq(back.get(1).unwrap().ts, 1700000000000L)
 }
 
@@ -114,14 +115,14 @@ test "往返保持顺序、固定与密钥标记" {
   h.push("one", 1L) |> ignore
   h.push("password=x", 2L) |> ignore
   h.push("two", 3L) |> ignore
-  h.toggle_pin(2)
+  h.pin(2)
   let back = decode(encode(h))
   assert_eq(back.len(), 3)
-  assert_eq(back.get(0).unwrap().text, "two")
-  assert_eq(back.get(1).unwrap().text, "password=x")
-  assert_true(back.get(1).unwrap().is_secret)
-  assert_eq(back.get(2).unwrap().text, "one")
-  assert_true(back.get(2).unwrap().pinned)
+  assert_eq(back.get(0).unwrap().text, "one")
+  assert_true(back.get(0).unwrap().pinned)
+  assert_eq(back.get(1).unwrap().text, "two")
+  assert_eq(back.get(2).unwrap().text, "password=x")
+  assert_true(back.get(2).unwrap().is_secret)
 }
 
 ///|

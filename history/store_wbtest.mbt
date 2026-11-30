@@ -20,26 +20,30 @@ fn tail_texts(h : History, n : Int32) -> Array[String] {
 ///
 /// 先塞一条占位条目把长度撑到 `max_entries`，再直接替换成真实条目，
 /// 最后删掉占位——全程只有 O(n) 次写入，不会因为逐条 `push` 触发淘汰。
+/// 固定条目保留在顶部，新条目从固定段之后开始编号。
 fn History::push_until_full(self : History, now_ms : Int64) -> Unit {
   let placeholder = make_entry("mtuck-test-placeholder", now_ms, text_kind)
   while self.entries.length() < max_entries {
     self.entries.push(placeholder)
   }
-  // 先把要保留的旧条目（比如固定条目）挪到暂存区，再整段重写；最后放回来
-  let kept = self.entries.iter().filter(fn(e) { e.pinned }).collect()
-  for i, e in self.entries {
-    if !e.pinned {
-      self.entries[i] = {
-        ..e,
-        text: "mtuck-test-entry-\{i}",
-        ts: now_ms + i.to_int64(),
-      }
+  let pinned = self.entries.iter().filter(fn(e) { e.pinned }).collect()
+  let unpinned : Array[Entry] = []
+  let mut idx = 0
+  for e in self.entries {
+    if e.pinned {
+      continue
     }
+    unpinned.push({
+      ..e,
+      text: "mtuck-test-entry-\{idx}",
+      ts: now_ms + idx.to_int64(),
+    })
+    idx = idx + 1
   }
-  for k in kept {
-    self.entries.push(k)
+  self.entries = pinned
+  for e in unpinned {
+    self.entries.push(e)
   }
-  self.trim()
 }
 
 ///|
@@ -89,11 +93,11 @@ test "push 忽略空与超长内容" {
 test "固定条目不参与合并、不被裁掉" {
   let h = mk()
   h.push("pinned", 1L) |> ignore
-  h.toggle_pin(0)
+  h.pin(0)
   h.push("pinned", 2L) |> ignore
   assert_eq(h.len(), 2)
-  assert_eq(h.get(0).unwrap().pinned, false)
-  assert_eq(h.get(1).unwrap().pinned, true)
+  assert_eq(h.get(0).unwrap().pinned, true)
+  assert_eq(h.get(1).unwrap().pinned, false)
   h.clear(keep_pinned=true)
   assert_eq(h.len(), 1)
   assert_eq(h.get(0).unwrap().text, "pinned")
@@ -166,16 +170,16 @@ test "push 合并时保留首次出现时间并更新分类" {
 }
 
 ///|
-test "push 对固定条目头部不合并，另起一条" {
+test "push 对固定条目不合并，新条目插在固定段之后" {
   let h = mk()
   h.push("same", 1L) |> ignore
-  h.toggle_pin(0)
+  h.pin(0)
   h.push("same", 2L) |> ignore
-  // 固定条目在后面不会被合并；新的一条在头部
+  // 固定条目在顶部不会被合并；新的一条插到固定段之后
   assert_eq(h.len(), 2)
-  assert_eq(h.get(0).unwrap().pinned, false)
-  assert_eq(h.get(0).unwrap().hits, 1)
-  assert_true(h.get(1).unwrap().pinned)
+  assert_eq(h.get(0).unwrap().pinned, true)
+  assert_eq(h.get(1).unwrap().pinned, false)
+  assert_eq(h.get(1).unwrap().hits, 1)
 }
 
 ///|
@@ -211,39 +215,39 @@ test "push 的长度上限按 UTF-8 字节而不是字符数" {
 }
 
 ///|
-test "clear 默认清空全部，keep_pinned 只留固定" {
+test "clear 默认保留固定条目，keep_pinned=false 全清" {
   let h = mk()
   h.push("a", 1L) |> ignore
   h.push("b", 2L) |> ignore
-  h.toggle_pin(1)
-  h.clear()
-  assert_true(h.is_empty())
-  assert_eq(h.len(), 0)
-  h.push("a", 3L) |> ignore
-  h.push("b", 4L) |> ignore
-  h.toggle_pin(1)
+  h.pin(0)
   h.clear(keep_pinned=true)
   assert_eq(h.len(), 1)
-  assert_eq(h.get(0).unwrap().text, "a")
+  assert_true(h.get(0).unwrap().pinned)
+  assert_eq(h.get(0).unwrap().text, "b")
+  h.clear(keep_pinned=false)
+  assert_true(h.is_empty())
+  assert_eq(h.len(), 0)
 }
 
 ///|
 test "固定条目在满载时也不被淘汰" {
   let h = mk()
   h.push("keep-me", 0L) |> ignore
-  h.toggle_pin(0)
+  h.pin(0)
   h.push_until_full(1L)
   assert_eq(h.len(), max_entries)
-  // 固定条目永远不被淘汰
+  // 固定条目永远不被淘汰，始终在顶部
   assert_true(h.get(0).unwrap().pinned)
   assert_eq(h.get(0).unwrap().text, "keep-me")
-  assert_eq(head_texts(h, 2), ["keep-me", "mtuck-test-entry-1"])
-  assert_eq(tail_texts(h, 2), ["mtuck-test-entry-998", "keep-me"])
-  // 再插一条：淘汰的是最旧的未固定条目，固定条目还在
+  assert_eq(head_texts(h, 3), [
+    "keep-me", "mtuck-test-entry-0", "mtuck-test-entry-1",
+  ])
+  assert_eq(tail_texts(h, 2), ["mtuck-test-entry-997", "mtuck-test-entry-998"])
+  // 再插一条：淘汰的是最旧的未固定条目，新条目插在固定段之后
   h.push("more", 2L) |> ignore
   assert_eq(h.len(), max_entries)
-  assert_eq(head_texts(h, 2), ["more", "keep-me"])
-  assert_true(h.search("mtuck-test-entry-1").contains(2))
+  assert_eq(head_texts(h, 3), ["keep-me", "more", "mtuck-test-entry-0"])
+  assert_true(h.search("mtuck-test-entry-1").contains(3))
 }
 
 ///|
@@ -301,27 +305,44 @@ test "满载后再插入：新条目在头部，最旧的未固定条目被淘�
 }
 
 ///|
-test "get / remove_at / toggle_pin 越界是安全的空操作" {
+test "get / remove_at / pin / unpin 越界是安全的空操作" {
   let h = mk()
   h.push("a", 1L) |> ignore
   assert_true(h.get(-1) is None)
   assert_true(h.get(1) is None)
   h.remove_at(-1)
   h.remove_at(5)
-  h.toggle_pin(-1)
-  h.toggle_pin(5)
+  h.pin(-1)
+  h.pin(5)
+  h.unpin(-1)
+  h.unpin(5)
   assert_eq(h.len(), 1)
   assert_false(h.get(0).unwrap().pinned)
 }
 
 ///|
-test "toggle_pin 来回切换" {
+test "pin 固定到顶部，unpin 移到未固定段顶部" {
   let h = mk()
   h.push("a", 1L) |> ignore
-  h.toggle_pin(0)
+  h.push("b", 2L) |> ignore
+  h.push("c", 3L) |> ignore
+  // 初始顺序（最新在前）：c, b, a
+  assert_eq(head_texts(h, 3), ["c", "b", "a"])
+  h.pin(2) // 固定 a → a, c, b
+  assert_eq(head_texts(h, 3), ["a", "c", "b"])
   assert_true(h.get(0).unwrap().pinned)
-  h.toggle_pin(0)
-  assert_false(h.get(0).unwrap().pinned)
+  h.pin(1) // 固定 c → 固定段内保持 pin 顺序：a, c, b
+  assert_eq(head_texts(h, 3), ["a", "c", "b"])
+  assert_true(h.get(1).unwrap().pinned)
+  h.unpin(0) // 取消固定 a → 移到未固定段顶部：c, a, b
+  assert_eq(head_texts(h, 3), ["c", "a", "b"])
+  assert_false(h.get(1).unwrap().pinned)
+  // 对已固定条目重复 pin 不改变顺序
+  h.pin(0)
+  assert_eq(head_texts(h, 3), ["c", "a", "b"])
+  // 对未固定条目重复 unpin 不改变顺序
+  h.unpin(2)
+  assert_eq(head_texts(h, 3), ["c", "a", "b"])
 }
 
 ///|

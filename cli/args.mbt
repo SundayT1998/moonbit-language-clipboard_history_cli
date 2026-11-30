@@ -245,8 +245,8 @@ fn print_help(print~ : (String) -> Unit = fn(s) { println(s) }) -> Unit {
     #|  list, ls         列出历史条目
     #|  show <n>         打印第 n 条的完整内容
     #|  copy, cp <n>     把第 n 条写回系统剪贴板（支持多选 / 区间，按顺序写，最后一条胜出）
-    #|  pin <n>          固定第 n 条（优先保留、不参与去重合并；超上限时按先进先出淘汰）
-    #|  unpin <n>        取消固定
+    #|  pin <n>          固定第 n 条，移到列表顶部
+    #|  unpin <n>        取消固定，移到未固定条目的顶部
     #|  rm <n>           删除第 n 条
     #|  clear            清空历史（默认保留固定条目）
     #|  stats            看看历史规模

@@ -1,15 +1,16 @@
 ///|
 /// 测试夹具：多个命令的测试共用，集中放这里，避免各文件各造一份。
 ///
-/// 造一份固定的历史：三条未固定 + 一条固定，时间戳是过去某个时刻。
+/// 造一份固定的历史：固定段一条，未固定段三条，时间戳是过去某个时刻。
+/// 固定条目在顶部，所以 #0 是 "pinned note"，其后按最近使用顺序排列。
 fn sample_history() -> @history.History {
   let h = @history.History::new()
   h.push("https://example.com/docs", 1_700_000_000_000L) |> ignore
   h.push("git status", 1_700_000_100_000L) |> ignore
   h.push("password=hunter2", 1_700_000_200_000L) |> ignore
   h.push("pinned note", 1_700_000_300_000L) |> ignore
-  // toggle_pin 作用于下标 0（最新一条）
-  h.toggle_pin(0)
+  // 把最新一条固定到顶部；pin 会把它移到所有未固定条目之前
+  h.pin(0)
   h
 }
 

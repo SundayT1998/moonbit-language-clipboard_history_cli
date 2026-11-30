@@ -128,15 +128,15 @@ async test "save_to/load_from 往返，固定与密钥标记都保留" {
     let h = @history.History::new()
     h.push("hello", 1L) |> ignore
     h.push("password=xyz", 2L) |> ignore
-    h.toggle_pin(1)
+    h.pin(1)
     let dir = path[:path.rev_find("/").unwrap()].to_owned()
     assert_true(save_to(h, path, dir))
     let back = load_expect(path)
     assert_eq(back.len(), 2)
-    assert_eq(back.get(0).unwrap().text, "password=xyz")
-    assert_true(back.get(0).unwrap().is_secret)
-    assert_eq(back.get(1).unwrap().text, "hello")
-    assert_true(back.get(1).unwrap().pinned)
+    assert_eq(back.get(0).unwrap().text, "hello")
+    assert_true(back.get(0).unwrap().pinned)
+    assert_eq(back.get(1).unwrap().text, "password=xyz")
+    assert_true(back.get(1).unwrap().is_secret)
     // 临时文件已经被 rename 掉
     assert_false(@fs.exists("\{path}.tmp") catch { _ => true })
     // 文件带表头，与 encode 一致

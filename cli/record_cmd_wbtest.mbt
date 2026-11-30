@@ -6,17 +6,19 @@ async test "with_history_at: 读-改-写三步" {
     })
     let back = load_expect(path)
     assert_eq(back.len(), 5)
-    assert_eq(back.get(0).unwrap().text, "newest")
-    // 再改一次，确认是读-改-写而不是覆盖
+    // 固定条目始终在顶部，新条目插在固定段之后
+    assert_eq(back.get(0).unwrap().text, "pinned note")
+    assert_eq(back.get(1).unwrap().text, "newest")
+    // 再改一次，确认是读-改-写而不是覆盖：取消固定后移到未固定段顶部
     with_history_at(path, fn(h) {
       match h.search("pinned note").get(0) {
-        Some(i) => h.toggle_pin(i)
+        Some(i) => h.unpin(i)
         None => ()
       }
     })
     let back2 = load_expect(path)
     assert_eq(back2.len(), 5)
-    assert_false(back2.get(4).unwrap().pinned)
+    assert_false(back2.get(0).unwrap().pinned)
   })
 }
 
@@ -95,6 +97,29 @@ async test "pin 对已固定条目重复操作不虚报数量" {
     let args = { ..default_args("pin"), positional: ["0", "0"], }
     // #0 已是固定条目，重复 pin 不算新增
     assert_eq(command_pin(args, true, path~), 0)
+  })
+}
+
+///|
+async test "pin 把条目移到列表顶部，unpin 移到未固定段顶部" {
+  with_tmp_history(async fn(path) {
+    // 夹具固定段：pinned note(#0)；未固定段：password(#1)、git(#2)、URL(#3)
+    let pin_args = { ..default_args("pin"), positional: ["2"], }
+    assert_eq(command_pin(pin_args, true, path~), 0)
+    let after_pin = load_expect(path)
+    assert_eq(after_pin.get(0).unwrap().text, "pinned note")
+    assert_eq(after_pin.get(1).unwrap().text, "git status")
+    assert_true(after_pin.get(0).unwrap().pinned)
+    assert_true(after_pin.get(1).unwrap().pinned)
+
+    // 取消固定最旧的固定条目，它应落在未固定段顶部
+    let unpin_args = { ..default_args("unpin"), positional: ["0"], }
+    assert_eq(command_pin(unpin_args, false, path~), 0)
+    let after_unpin = load_expect(path)
+    assert_eq(after_unpin.get(0).unwrap().text, "git status")
+    assert_eq(after_unpin.get(1).unwrap().text, "pinned note")
+    assert_true(after_unpin.get(0).unwrap().pinned)
+    assert_false(after_unpin.get(1).unwrap().pinned)
   })
 }
 

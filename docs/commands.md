@@ -8,10 +8,10 @@
 | `mtuck list` | `ls` | 列出历史条目 |
 | `mtuck show <n>` | | 打印第 n 条的完整内容 |
 | `mtuck copy <n>` | `cp` | 把第 n 条写回系统剪贴板；支持多选 / 区间，按编号顺序依次写入，最后一次胜出 |
-| `mtuck pin <n>` | | 固定条目：优先保留、不参与去重合并；固定数超上限时仍按先进先出淘汰最旧的 |
-| `mtuck unpin <n>` | | 取消固定 |
+| `mtuck pin <n>` | | 固定条目并移到列表顶部；固定条目不参与去重合并，优先保留 |
+| `mtuck unpin <n>` | | 取消固定，移到未固定条目的顶部 |
 | `mtuck rm <n>` | `remove` | 删除条目 |
-| `mtuck clear` | | 清空历史（默认保留固定条目） |
+| `mtuck clear` | | 清空历史（默认保留固定条目；`--include-pinned` / `-f` 连固定也删） |
 | `mtuck stats` | | 查看条目数、固定数、疑似密钥数、总字符 / 总字节、类型分布 |
 | `mtuck help` | `-h` / `--help` | 帮助 |
 | `mtuck version` | `--version` | 版本号 |

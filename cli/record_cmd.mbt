@@ -90,7 +90,11 @@ async fn command_pin(
       for idx in unique {
         let e = history.get(idx).unwrap()
         if e.pinned != pin {
-          history.toggle_pin(idx)
+          if pin {
+            history.pin(idx)
+          } else {
+            history.unpin(idx)
+          }
           changed = changed + 1
         }
       }
