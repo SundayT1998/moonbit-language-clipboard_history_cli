@@ -85,7 +85,13 @@ fn parse_args(argv : Array[String]) -> Result[Args, String] {
       let value_of = fn() -> String? {
         match inline_v {
           Some(v) => Some(v)
-          None => next_arg
+          // `--` 是位置参数分隔符，不能被 `-q` / `-n` 这样的选项吞成取值，
+          // 否则后面的 `--json` 还会被当成选项解析。
+          None =>
+            match next_arg {
+              Some(v) if v != "--" => Some(v)
+              _ => None
+            }
         }
       }
       if name == "-n" || name == "--limit" {

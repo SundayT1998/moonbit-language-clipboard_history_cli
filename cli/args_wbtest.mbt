@@ -99,6 +99,19 @@ test "parse_args 把 -- 之后的内容都当作位置参数" {
 }
 
 ///|
+test "parse_args 不把 -- 当作选项取值" {
+  // `-q --` 报缺少取值，不把分隔符吞成查询词；后面的 --json 也不会被误解析
+  assert_true(
+    parse_args(["list", "-q", "--"]) is Err(msg) && msg.contains("取值"),
+  )
+  assert_true(parse_args(["list", "-q", "--", "--json"]) is Err(_))
+  assert_true(parse_args(["list", "-n", "--"]) is Err(_))
+  // 真正的位置参数分隔符仍然有效
+  let a = ok(["rm", "--", "-n"])
+  assert_eq(a.positional, ["-n"])
+}
+
+///|
 test "parse_args 拒绝未知选项，单个 - 仍当位置参数" {
   // 拼错的选项按用法错误处理，退出码与其他用法错误一致（2）
   assert_true(
