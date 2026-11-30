@@ -37,10 +37,10 @@ fn format_ago(
 /// 不能拿 1970 年的偏移套所有历史条目。拿不到时区信息就用 UTC。
 fn local_offset_at(seconds : Int64) -> @time.ZoneOffset {
   let zone = @time.local_zone() catch { _ => return @time.utc_offset }
-  let local = @time.ZonedDateTime::from_unix_second(seconds, zone~) catch {
+  let zoned = @time.ZonedDateTime::from_unix_second(seconds, zone~) catch {
     _ => return @time.utc_offset
   }
-  local.offset()
+  zoned.offset()
 }
 
 ///|
