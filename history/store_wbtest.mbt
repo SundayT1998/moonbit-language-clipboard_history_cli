@@ -251,8 +251,8 @@ test "固定条目在满载时也不被淘汰" {
 }
 
 ///|
-test "全固定时仍按 FIFO 淘汰最旧的固定条目，长度不超上限" {
-  // 一条固定条目 + 999 条未固定的满载历史
+test "保留唯一固定条目，淘汰最旧的未固定条目，长度不超上限" {
+  // 一条固定条目 + 999 条未固定的满载历史（真正的全固定淘汰见下一个用例）
   let h = History::new()
   h.push_until_full(2L)
   h.entries[max_entries - 1] = { ..h.entries[max_entries - 1], pinned: true, }
