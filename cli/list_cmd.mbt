@@ -87,7 +87,6 @@ async fn command_list(
   now~ : Int64 = now_ms(),
 ) -> Int32 {
   let history = load_from(path)
-  history.reclassify()
   let (indexes, matched_count) = select_with_count(history, args)
   if args.json {
     print_json_entries(history, indexes, full=args.full)

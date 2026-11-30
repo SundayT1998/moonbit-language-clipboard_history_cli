@@ -116,9 +116,11 @@ test "parse_args 按命令校验选项" {
   assert_true(parse_args(["watch", "-q", "foo"]) is Err(_))
   assert_true(parse_args(["watch", "--json"]) is Err(_))
   assert_true(ok(["watch", "-i", "100"]).interval is Some(100))
-  // clear 只认 -f
+  // clear 认 -f 与 --include-pinned（同一语义）
   assert_true(parse_args(["clear", "--json"]) is Err(_))
   assert_true(ok(["clear", "-f"]).full)
+  assert_true(ok(["clear", "--include-pinned"]).full)
+  assert_true(parse_args(["list", "--include-pinned"]) is Err(_))
   // list 的组合都认得
   assert_true(
     parse_args(["list", "-n", "5", "-f", "-p", "-q", "x", "--json"]) is Ok(_),

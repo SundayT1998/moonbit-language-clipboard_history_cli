@@ -113,3 +113,19 @@ async test "command_show: 编号越界返回退出码 2，与 pin / rm 一致" {
     assert_eq(command_show(missing, path~), 2)
   })
 }
+
+///|
+/// 文件不可读（路径上是目录）时，pin / rm 必须直接失败，不能把空历史写回去。
+async test "pin / rm: 读历史失败返回 1 且不写盘" {
+  path_roundtrip(async fn(path) {
+    let dir = path[:path.rev_find("/").unwrap()].to_owned()
+    @fs.mkdir(dir, recursive=true)
+    @fs.mkdir(path)
+    let pin_args = { ..default_args("pin"), positional: ["0"], }
+    let rm_args = { ..default_args("rm"), positional: ["0"], }
+    assert_eq(command_pin(pin_args, true, path~), 1)
+    assert_eq(command_remove(rm_args, path~), 1)
+    // 目录仍在，说明没有被 rename 成文件
+    assert_true(@fs.exists(path) catch { _ => false })
+  })
+}

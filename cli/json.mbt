@@ -51,7 +51,7 @@ fn print_json_entries(
         } else {
           e.text
         }
-        out.write_string(",\"redacted\":\{(text != e.text)}")
+        out.write_string(",\"redacted\":\{(e.is_secret && !full)}")
         out.write_string(",\"text\":\"\{json_escape(text)}\"}")
       }
     }

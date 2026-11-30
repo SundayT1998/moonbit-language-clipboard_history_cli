@@ -48,8 +48,16 @@ async fn command_pin(
       2
     }
     Ok(list) => {
+      // 读失败直接返回 1，绝不基于空历史写盘。
+      let read = read_from(path)
+      let history = match read {
+        Ok(h) => h
+        Err(msg) => {
+          eprintln("mtuck: 读取历史失败：\{msg}")
+          return 1
+        }
+      }
       // 先全量校验：有任意一个编号不存在就整体失败，不写盘。
-      let history = load_from(path)
       let mut failed = false
       for idx in list {
         if history.get(idx) is None {
@@ -96,7 +104,15 @@ async fn command_remove(args : Args, path~ : String = history_path()) -> Int32 {
       2
     }
     Ok(list) => {
-      let history = load_from(path)
+      // 读失败直接返回 1，绝不基于空历史写盘。
+      let read = read_from(path)
+      let history = match read {
+        Ok(h) => h
+        Err(msg) => {
+          eprintln("mtuck: 读取历史失败：\{msg}")
+          return 1
+        }
+      }
       // 先全量校验：有任意编号越界就整体失败，不写盘。
       let mut missing = false
       for idx in list {
@@ -142,7 +158,7 @@ async fn command_clear(args : Args) -> Int32 {
       println("已清空 \{before - after} 条")
       if after > 0 {
         println(
-          "保留固定条目 \{after} 条；`mtuck clear -f` 连固定的也删",
+          "保留固定条目 \{after} 条；`mtuck clear --include-pinned` 连固定的也删",
         )
       }
     }

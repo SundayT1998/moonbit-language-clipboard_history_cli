@@ -17,7 +17,10 @@ git config core.hooksPath .githooks   # 每次 commit 自动 moon check
 ```
 
 CI 在 [`.github/workflows/check.yml`](../.github/workflows/check.yml) 与 [`.cnb.yml`](../.cnb.yml)：
-`moon check` → `moon fmt --check` → `moon test`。
+`moon check` → `moon fmt --check` → `moon test` → `moon build --release`。
+GitHub Actions 按 `ubuntu-latest` / `macos-latest` 矩阵跑，Linux 用 Xvfb + `xclip`、
+macOS 用 `osascript` 在真实剪贴板上做 `watch` / `copy` 冒烟测试。
+首次 clone 记得先跑 `moon update`，否则依赖解析会失败（本机 registry 缓存为空时尤其如此）。
 
 ## 项目结构
 

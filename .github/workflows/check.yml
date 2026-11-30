@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   moon-check:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -34,3 +38,54 @@ jobs:
 
       - name: moon test
         run: moon test --target native
+
+      - name: Build release binary
+        run: moon build --release --target native
+
+      - name: CLI smoke test
+        run: |
+          BIN="$PWD/_build/native/release/build/cmd/main/main.exe"
+          "$BIN" version
+          MTUCK_DIR="$(mktemp -d)" "$BIN" list --json
+          MTUCK_DIR="$(mktemp -d)" "$BIN" stats --json
+
+      - name: Install X11 clipboard tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xclip xsel xvfb
+
+      - name: Clipboard smoke test (Linux / X11 via Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          BIN="$PWD/_build/native/release/build/cmd/main/main.exe"
+          export MTUCK_DIR="$(mktemp -d)"
+          xvfb-run -a bash -c '
+            set -e
+            echo "seed" | xclip -selection clipboard
+            "$0" watch -i 50 &
+            WATCH_PID=$!
+            sleep 1
+            echo "clipboard-smoke-unique-2026-11-30" | xclip -selection clipboard
+            sleep 1
+            kill -INT "$WATCH_PID"
+            wait "$WATCH_PID"
+            "$0" list --json | grep -q "clipboard-smoke-unique-2026-11-30"
+            "$0" copy 0
+            test "$(xclip -selection clipboard -o)" = "clipboard-smoke-unique-2026-11-30"
+          ' "$BIN"
+
+      - name: Clipboard smoke test (macOS / AppKit)
+        if: runner.os == 'macOS'
+        run: |
+          BIN="$PWD/_build/native/release/build/cmd/main/main.exe"
+          export MTUCK_DIR="$(mktemp -d)"
+          osascript -e 'set the clipboard to "seed"'
+          "$BIN" watch -i 50 &
+          WATCH_PID=$!
+          sleep 1
+          osascript -e 'set the clipboard to "clipboard-smoke-unique-2026-11-30"'
+          sleep 1
+          kill -INT "$WATCH_PID"
+          wait "$WATCH_PID"
+          "$BIN" list --json | grep -q "clipboard-smoke-unique-2026-11-30"
+          "$BIN" copy 0
+          test "$(osascript -e 'the clipboard as text')" = "clipboard-smoke-unique-2026-11-30"

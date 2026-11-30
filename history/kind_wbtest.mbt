@@ -105,16 +105,23 @@ test "classify: JWT 必须正好三段" {
 }
 
 ///|
-test "classify: 敏感关键词只在等号左边生效" {
+test "classify: 敏感关键词只在等号/冒号左边生效" {
   assert_true(classify("db_password = hunter2").is_secret)
   assert_true(classify("ACCESS_KEY=abc").is_secret)
   assert_true(classify("private_key=abc").is_secret)
-  // 冒号分隔的键值只覆盖 token/password 这类明确的关键词
   assert_true(classify("token: abc").is_secret)
+  assert_true(classify("secret: xxx").is_secret)
+  assert_true(classify("api_key: xxx").is_secret)
+  assert_true(classify("access_key: xxx").is_secret)
+  assert_true(classify("credential: xxx").is_secret)
+  // 自然语言里的冒号不误判
+  assert_false(classify("note: hello").is_secret)
   // 关键词出现在等号右边不按“键名”算
   assert_false(classify("note=greeting").is_secret)
   // 单独的等号没有键名不算
   assert_false(classify("=value").is_secret)
+  // 空值不算
+  assert_false(classify("api_key:").is_secret)
 }
 
 ///|
@@ -127,10 +134,15 @@ test "classify: URL 里带敏感参数算密钥" {
 }
 
 ///|
-test "classify: 多行只在最后一行是敏感赋值时才算密钥" {
+test "classify: 多行逐行扫描，任一行是敏感赋值即算密钥" {
   assert_true(classify("kubectl get pods\napi_key=abcd").is_secret)
-  assert_false(classify("api_key=abcd\nkubectl get pods").is_secret)
-  // 多行里的 URL 不参与结构判定
+  assert_true(classify("api_key=abcd\nkubectl get pods").is_secret)
+  assert_true(classify("line1\nsecret: xxx\nline3").is_secret)
+  assert_false(classify("line1\nline2\nline3").is_secret)
+  // 多行里的 URL / JWT 结构：JWT 逐行识别，URL 整体仍不参与结构判定
+  assert_true(
+    classify("note\nEyjJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig").is_secret,
+  )
   assert_eq(classify("https://example.com\nextra").label, "text")
 }
 
