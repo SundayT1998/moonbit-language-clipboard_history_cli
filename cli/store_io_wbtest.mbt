@@ -42,12 +42,25 @@ async test "data_dir 忽略空的 MTUCK_DIR" {
 ///|
 async test "data_dir 没有 HOME 时兜底为绝对路径" {
   with_env("MTUCK_DIR", None, () => {
-    with_env("HOME", Some(""), () => {
-      // 相对路径会被补成 `$PWD/.mtuck`
-      assert_eq(data_dir(), "\{@env.current_dir().unwrap()}/.mtuck")
+    with_env("USERPROFILE", None, () => {
+      with_env("HOME", Some(""), () => {
+        // 相对路径会被补成 `$PWD/.mtuck`
+        assert_eq(data_dir(), "\{@env.current_dir().unwrap()}/.mtuck")
+      })
+      with_env("HOME", None, () => {
+        assert_eq(data_dir(), "\{@env.current_dir().unwrap()}/.mtuck")
+      })
     })
+  })
+}
+
+///|
+async test "data_dir 在没有 HOME 时用 USERPROFILE（Windows PowerShell）" {
+  with_env("MTUCK_DIR", None, () => {
     with_env("HOME", None, () => {
-      assert_eq(data_dir(), "\{@env.current_dir().unwrap()}/.mtuck")
+      with_env("USERPROFILE", Some("C:\\Users\\tester"), () => {
+        assert_eq(data_dir(), "C:\\Users\\tester/.local/share/mtuck")
+      })
     })
   })
 }
@@ -63,6 +76,13 @@ async test "data_dir 把相对的 MTUCK_DIR 补成绝对路径" {
 async test "data_dir 不改动已经是绝对路径的 MTUCK_DIR" {
   with_env("MTUCK_DIR", Some("/already/absolute"), () => {
     assert_eq(data_dir(), "/already/absolute")
+  })
+}
+
+///|
+async test "data_dir 不改动 Windows 盘符绝对路径的 MTUCK_DIR" {
+  with_env("MTUCK_DIR", Some("D:\\clipboard-history"), () => {
+    assert_eq(data_dir(), "D:\\clipboard-history")
   })
 }
 
@@ -199,4 +219,39 @@ async test "save_to 写失败时返回 false" {
   let h = @history.History::new()
   h.push("x", 1L) |> ignore
   assert_false(save_to(h, "/dev/null/history.tsv", "/dev/null"))
+}
+
+///|
+/// 回归：Windows 上 core 的 `@fs.chmod` 会报 "The request is not supported"。
+/// 之前 save_to 把这次失败当成致命错误直接返回 false，watch 里每条都打印
+/// 「+ [url] ...」但历史一个字节都没落盘，ls 一直显示为空。
+/// 模拟 os_name()=="windows"：即使真跑了 chmod 也应当成功写入并读回。
+async test "save_to 在 Windows（chmod 不支持）下仍能写入并读回" {
+  path_roundtrip(async fn(path) {
+    let dir = path[:path.rev_find("/").unwrap()].to_owned()
+    let h = @history.History::new()
+    h.push("win-clipboard-entry", 1L) |> ignore
+    assert_true(save_to(h, path, dir, os_name=fn() { "windows" }))
+    let back = load_expect(path)
+    assert_eq(back.len(), 1)
+    assert_eq(back.get(0).unwrap().text, "win-clipboard-entry")
+  })
+}
+
+///|
+/// Windows 模拟下连续写两次：第二次覆盖时 tmp 已存在（旧版本可能留 0644），
+/// 跳过 chmod 后依然能正确 rename 覆盖并读到最新内容。
+async test "save_to 在 Windows 下覆盖旧文件也不受 chmod 影响" {
+  path_roundtrip(async fn(path) {
+    let dir = path[:path.rev_find("/").unwrap()].to_owned()
+    let first = @history.History::new()
+    first.push("old", 1L) |> ignore
+    assert_true(save_to(first, path, dir, os_name=fn() { "windows" }))
+    let second = @history.History::new()
+    second.push("new", 2L) |> ignore
+    assert_true(save_to(second, path, dir, os_name=fn() { "windows" }))
+    let back = load_expect(path)
+    assert_eq(back.len(), 1)
+    assert_eq(back.get(0).unwrap().text, "new")
+  })
 }

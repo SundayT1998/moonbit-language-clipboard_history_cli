@@ -6,26 +6,31 @@ pub fn data_dir() -> String {
     return absolute(dir)
   }
   match @env.get_env_var("HOME") {
-    Some(home) =>
-      if home != "" {
-        "\{home}/.local/share/mtuck"
-      } else {
-        fallback_dir()
+    Some(home) if home != "" => "\{home}/.local/share/mtuck"
+    // Windows 的 PowerShell 通常只设 USERPROFILE，不设 HOME。
+    _ =>
+      match @env.get_env_var("USERPROFILE") {
+        Some(profile) if profile != "" => "\{profile}/.local/share/mtuck"
+        _ => fallback_dir()
       }
-    None => fallback_dir()
   }
 }
 
 ///|
-/// 没有 `HOME` 时的兜底目录 `.mtuck`。补成绝对路径：相对路径要相对于
-/// **当前工作目录**算，`watch` 跑着的时候切换目录也不会写到别处去。
+/// 没有 `HOME` / `USERPROFILE` 时的兜底目录 `.mtuck`。补成绝对路径：相对路径
+/// 要相对于**当前工作目录**算，`watch` 跑着的时候切换目录也不会写到别处去。
 fn fallback_dir() -> String {
   absolute(".mtuck")
 }
 
 ///|
 fn absolute(path : String) -> String {
-  if path.has_prefix("/") {
+  // Unix 绝对路径以 `/` 开头；Windows 绝对路径还可能是 `C:\...` / `C:/...`。
+  // 注意不能把 `C:foo`（盘符相对路径）算成绝对路径。
+  let is_windows_absolute = path.length() >= 3 &&
+    path[1] == ':' &&
+    (path[2] == '\\' || path[2] == '/')
+  if path.has_prefix("/") || is_windows_absolute {
     path
   } else {
     match @env.current_dir() {
@@ -85,6 +90,7 @@ async fn save_to(
   history : @history.History,
   path : String,
   dir : String,
+  os_name~ : () -> String = fn() { @platform.os_name() },
 ) -> Bool {
   let tmp = "\{path}.tmp"
   // 历史文件里有密码和 token 原文：目录 0700、文件 0600，只给当前用户读。
@@ -98,11 +104,12 @@ async fn save_to(
   @fs.mkdir(dir, permission=0o700) catch {
     _ => ()
   }
-  // 收紧已存在目录的权限（老版本建出来的可能是 0755）
-  @fs.chmod(dir, 0o700) catch {
-    e => {
-      eprintln("mtuck: 收紧目录权限失败: \{e}")
-      return false
+  // 收紧已存在目录的权限（老版本建出来的可能是 0755）。
+  // Windows 的 `@fs.chmod` 不支持（core 会返回 "The request is not supported"），
+  // 而且 cmd.exe / PowerShell 下的目录本来就没有 POSIX 0700 语义：跳过即可。
+  if os_name() != "windows" {
+    @fs.chmod(dir, 0o700) catch {
+      e => eprintln("mtuck: 收紧目录权限失败: \{e}")
     }
   }
   @fs.write_text(
@@ -117,11 +124,11 @@ async fn save_to(
       return false
     }
   }
-  // `permission` 只对新建文件生效，tmp 可能来自更早的版本；rename 之前再收一次
-  @fs.chmod(tmp, 0o600) catch {
-    e => {
-      eprintln("mtuck: 收紧文件权限失败: \{e}")
-      return false
+  // `permission` 只对新建文件生效，tmp 可能来自更早的版本；rename 之前再收一次。
+  // 与目录权限同理：Windows 不支持 chmod，跳过，别让权限收紧挡住写盘。
+  if os_name() != "windows" {
+    @fs.chmod(tmp, 0o600) catch {
+      e => eprintln("mtuck: 收紧文件权限失败: \{e}")
     }
   }
   @fs.rename(tmp, path, replace=true) catch {
