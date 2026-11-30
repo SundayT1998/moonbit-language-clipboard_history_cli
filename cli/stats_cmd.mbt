@@ -34,7 +34,11 @@ fn compute_stats(history : @history.History) -> Stats {
 }
 
 ///|
-async fn command_stats(args : Args, path~ : String = history_path()) -> Int32 {
+async fn command_stats(
+  args : Args,
+  path~ : String = history_path(),
+  print~ : (String) -> Unit = fn(s) { println(s) },
+) -> Int32 {
   let history = match load_from(path) {
     Ok(h) => h
     Err(msg) => {
@@ -44,20 +48,20 @@ async fn command_stats(args : Args, path~ : String = history_path()) -> Int32 {
   }
   let stats = compute_stats(history)
   if args.json {
-    println(json_stats(stats, path))
+    print(json_stats(stats, path))
     return 0
   }
-  println("条目     \{stats.total} / \{@history.max_entries}")
-  println("已固定   \{stats.pinned}")
-  println("疑似密钥 \{stats.secrets}")
-  println("总字符   \{stats.chars}")
-  println("总字节   \{stats.bytes}")
-  println("存储     \{path}")
+  print("条目     \{stats.total} / \{@history.max_entries}")
+  print("已固定   \{stats.pinned}")
+  print("疑似密钥 \{stats.secrets}")
+  print("总字符   \{stats.chars}")
+  print("总字节   \{stats.bytes}")
+  print("存储     \{path}")
   if !stats.kinds.is_empty() {
     let pairs = stats.kinds.to_array()
     pairs.sort_by(fn(a, b) { b.1.compare(a.1) })
     let line = pairs.map(fn(p) { "\{p.0}×\{p.1}" }).join("  ")
-    println("类型分布 \{line}")
+    print("类型分布 \{line}")
   }
   0
 }

@@ -85,6 +85,7 @@ async fn command_list(
   args : Args,
   path~ : String = history_path(),
   now~ : Int64 = now_ms(),
+  print~ : (String) -> Unit = fn(s) { println(s) },
 ) -> Int32 {
   let history = match load_from(path) {
     Ok(h) => h
@@ -95,11 +96,11 @@ async fn command_list(
   }
   let (indexes, matched_count) = select_with_count(history, args)
   if args.json {
-    println(json_entries(history, indexes, full=args.full))
+    print(json_entries(history, indexes, full=args.full))
     return 0
   }
   if indexes.is_empty() {
-    println(empty_list_hint(history.len(), args.pinned_only, args.query))
+    print(empty_list_hint(history.len(), args.pinned_only, args.query))
     return 0
   }
   for idx in indexes {
@@ -107,14 +108,14 @@ async fn command_list(
       None => ()
       Some(e) => {
         let pin = if e.pinned { "★" } else { " " }
-        println(
+        print(
           "\{pin} #\{idx}  \{format_ago(e.ts, now)}  ×\{e.hits}  [\{e.kind_label}]  \{entry_preview(e, args.full)}",
         )
       }
     }
   }
   match list_footer(history.len(), matched_count, indexes.length()) {
-    Some(line) => println(line)
+    Some(line) => print(line)
     None => ()
   }
   0

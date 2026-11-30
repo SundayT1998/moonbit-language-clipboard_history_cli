@@ -247,7 +247,7 @@ test "固定条目在满载时也不被淘汰" {
 }
 
 ///|
-test "只有固定条目时不再淘汰，长度可以超过上限" {
+test "全固定时仍按 FIFO 淘汰最旧的固定条目，长度不超上限" {
   // 一条固定条目 + 999 条未固定的满载历史
   let h = History::new()
   h.push_until_full(2L)
@@ -255,8 +255,34 @@ test "只有固定条目时不再淘汰，长度可以超过上限" {
   h.push("another", 3L) |> ignore
   assert_eq(h.len(), max_entries)
   assert_eq(h.get(0).unwrap().text, "another")
-  // 固定条目还在
+  // 固定条目还在（这次未固定条目足够，不需要淘汰固定条目）
   assert_eq(h.entries.iter().filter(fn(e) { e.pinned }).count(), 1)
+}
+
+///|
+test "固定条目超过上限时按先进先出淘汰最旧的固定条目" {
+  let h = History::new()
+  // 直接构造 max_entries + 2 条固定条目。
+  // History 约定头部是最新、尾部是最旧，所以头部编号最大。
+  while h.entries.length() < max_entries + 2 {
+    h.entries.push({
+      text: "pinned-\{max_entries + 1 - h.entries.length()}",
+      ts: 1L,
+      hits: 1,
+      pinned: true,
+      kind_label: "text",
+      is_secret: false,
+    })
+  }
+  h.trim()
+  assert_eq(h.len(), max_entries)
+  // 最新两条固定条目（下标 0、1）保留，尾部最旧的两条被淘汰
+  assert_eq(h.get(0).unwrap().text, "pinned-\{max_entries + 1}")
+  assert_eq(h.get(1).unwrap().text, "pinned-\{max_entries}")
+  // 用精确匹配：`search` 是子串搜索，"pinned-0" 会命中 "pinned-1001"
+  assert_false(h.entries.any(fn(e) { e.text == "pinned-0" }))
+  assert_false(h.entries.any(fn(e) { e.text == "pinned-1" }))
+  assert_eq(h.entries.iter().filter(fn(e) { e.pinned }).count(), max_entries)
 }
 
 ///|

@@ -234,7 +234,7 @@ fn check_options(args : Args) -> Result[Unit, String] {
 }
 
 ///|
-fn print_help() -> Unit {
+fn print_help(print~ : (String) -> Unit = fn(s) { println(s) }) -> Unit {
   let text =
     #|mtuck —— 终端剪贴板历史
     #|
@@ -245,7 +245,7 @@ fn print_help() -> Unit {
     #|  list, ls         列出历史条目
     #|  show <n>         打印第 n 条的完整内容
     #|  copy, cp <n>     把第 n 条写回系统剪贴板
-    #|  pin <n>          固定第 n 条（不被上限淘汰，不参与去重合并）
+    #|  pin <n>          固定第 n 条（优先保留、不参与去重合并；超上限时按先进先出淘汰）
     #|  unpin <n>        取消固定
     #|  rm <n>           删除第 n 条
     #|  clear            清空历史（默认保留固定条目）
@@ -263,5 +263,5 @@ fn print_help() -> Unit {
     #|
     #|环境变量:
     #|  MTUCK_DIR   历史文件所在目录（默认 ~/.local/share/mtuck）
-  println(text)
+  print(text)
 }

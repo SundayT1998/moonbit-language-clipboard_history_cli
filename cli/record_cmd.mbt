@@ -1,5 +1,9 @@
 ///|
-async fn command_show(args : Args, path~ : String = history_path()) -> Int32 {
+async fn command_show(
+  args : Args,
+  path~ : String = history_path(),
+  print~ : (String) -> Unit = fn(s) { println(s) },
+) -> Int32 {
   let indexes = resolve_indexes(args)
   match indexes {
     Err(msg) => {
@@ -23,12 +27,12 @@ async fn command_show(args : Args, path~ : String = history_path()) -> Int32 {
           }
           Some(e) =>
             if e.is_secret && !args.full {
-              println(
+              print(
                 "[本次剪贴板内容被识别为保密信息，用 -f 才会显示原文]",
               )
-              println(@history.mask(e.text))
+              print(@history.mask(e.text))
             } else {
-              println(e.text)
+              print(e.text)
             }
         }
       }
@@ -47,6 +51,7 @@ async fn command_pin(
   args : Args,
   pin : Bool,
   path~ : String = history_path(),
+  print~ : (String) -> Unit = fn(s) { println(s) },
 ) -> Int32 {
   match resolve_indexes(args) {
     Err(msg) => {
@@ -93,9 +98,9 @@ async fn command_pin(
         return 1
       }
       if pin {
-        println("已固定 \{changed} 条")
+        print("已固定 \{changed} 条")
       } else {
-        println("已取消固定 \{changed} 条")
+        print("已取消固定 \{changed} 条")
       }
       0
     }
@@ -103,7 +108,11 @@ async fn command_pin(
 }
 
 ///|
-async fn command_remove(args : Args, path~ : String = history_path()) -> Int32 {
+async fn command_remove(
+  args : Args,
+  path~ : String = history_path(),
+  print~ : (String) -> Unit = fn(s) { println(s) },
+) -> Int32 {
   match resolve_indexes(args) {
     Err(msg) => {
       eprintln(msg)
@@ -145,14 +154,17 @@ async fn command_remove(args : Args, path~ : String = history_path()) -> Int32 {
       if !save_at(history, path) {
         return 1
       }
-      println("已删除 \{removed} 条")
+      print("已删除 \{removed} 条")
       0
     }
   }
 }
 
 ///|
-async fn command_clear(args : Args) -> Int32 {
+async fn command_clear(
+  args : Args,
+  print~ : (String) -> Unit = fn(s) { println(s) },
+) -> Int32 {
   let keep_pinned = !args.full
   // 成败都在回调里打印：写盘失败时不能再说“已清空”
   let mut report : () -> Unit = fn() { () }
@@ -161,9 +173,9 @@ async fn command_clear(args : Args) -> Int32 {
     history.clear(keep_pinned~)
     let after = history.len()
     report = fn() {
-      println("已清空 \{before - after} 条")
+      print("已清空 \{before - after} 条")
       if after > 0 {
-        println(
+        print(
           "保留固定条目 \{after} 条；`mtuck clear --include-pinned` 连固定的也删",
         )
       }

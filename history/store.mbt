@@ -162,7 +162,8 @@ fn make_entry(text : String, now_ms : Int64, kind : Kind) -> Entry {
 }
 
 ///|
-/// 超过上限时丢掉最旧的未固定条目。只有真的删掉了条目才重新绑定字段。
+/// 超过上限时丢掉最旧的条目：先淘汰未固定条目，全固定时对固定条目按先进先出
+/// （尾部最旧）淘汰。只有真的删掉了条目才重新绑定字段。
 ///
 /// 注意：不删的时候**不要**写 `self.entries = ...`。`entries` 是 mut 字段，
 /// 任何赋值都可能拿到一份 `trim_entries` 里被复制过的新数组，而调用方手里
@@ -178,7 +179,8 @@ fn History::trim(self : History) -> Unit {
 }
 
 ///|
-/// 把条目表砍到上限以内：从尾部倒着扫一遍，删掉最旧的未固定条目。
+/// 把条目表砍到上限以内：从尾部（最旧）向头部扫，优先淘汰未固定条目；
+/// 未固定条目不够时，最旧的固定条目也按先进先出淘汰，保证长度不越界。
 ///
 /// 注意：这里刻意不用 `search_by`，那条路径在满载时会把刚插入的头部
 /// 换掉（在 1000 条满载的边界上实测踩到过）。从尾部倒着找，行为可预测。
@@ -194,10 +196,19 @@ fn trim_entries(entries : Array[Entry]) -> Array[Entry] {
   let victims : Array[Int32] = []
   let excess = entries.length() - max_entries
   // `i` 单独声明：循环的起始值会先被当成 `i - 1` 求值，复用同一个变量会
-  // 把长度减一，导致少删一条
+  // 把长度减一，导致少删一条。
+  // 第一遍：只淘汰未固定条目，保留 pin 的语义。
   let mut i = entries.length() - 1
   while i >= 0 && victims.length() < excess {
     if !entries[i].pinned {
+      victims.push(i)
+    }
+    i = i - 1
+  }
+  // 第二遍：未固定条目不够（例如固定超过上限），最旧的固定条目也按 FIFO 淘汰。
+  i = entries.length() - 1
+  while i >= 0 && victims.length() < excess {
+    if entries[i].pinned && !victims.contains(i) {
       victims.push(i)
     }
     i = i - 1

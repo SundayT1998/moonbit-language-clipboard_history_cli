@@ -22,6 +22,7 @@ async fn command_copy(
   args : Args,
   path~ : String = history_path(),
   write~ : async (String) -> Int32 = fn(text) { copy_to_clipboard(text) },
+  print~ : (String) -> Unit = fn(s) { println(s) },
 ) -> Int32 {
   match resolve_indexes(args) {
     Err(msg) => {
@@ -46,7 +47,7 @@ async fn command_copy(
             Some(e) => {
               let code = write(e.text)
               if code == 0 {
-                println("已写回剪贴板：#\{idx}")
+                print("已写回剪贴板：#\{idx}")
               }
               code
             }
@@ -70,6 +71,7 @@ fn read_clipboard() -> Result[String?, String] {
 async fn command_watch(
   args : Args,
   read~ : async () -> Result[String?, String] = fn() { read_clipboard() },
+  print~ : (String) -> Unit = fn(s) { println(s) },
 ) -> Int32 {
   // 后端先探一次：等到轮询里才失败的话，用户会看见每 400ms 一行错误
   match @platform.availability() {
@@ -77,7 +79,7 @@ async fn command_watch(
       eprintln("mtuck: \{error}")
       return 1
     }
-    Ready(backend) => println("剪贴板后端：\{backend}")
+    Ready(backend) => print("剪贴板后端：\{backend}")
   }
   let interval = match args.interval {
     Some(ms) => ms
@@ -95,11 +97,11 @@ async fn command_watch(
     _ => None
   }
   let watcher = @watch.Watcher::new(read, initial~)
-  println(
+  print(
     "监听剪贴板中（每 \{interval}ms 检查一次，Ctrl-C 退出）",
   )
   if !history.is_empty() {
-    println("已有 \{history.len()} 条历史")
+    print("已有 \{history.len()} 条历史")
   }
   // 安装失败时 Ctrl-C 会走默认处理直接结束进程，退出兜底落盘不会执行。
   // 明确告警，让用户知道此时不能用 Ctrl-C 优雅退出。
@@ -114,6 +116,7 @@ async fn command_watch(
     watcher,
     interval,
     stop=@platform.stop_requested,
+    print~,
   )
   if !loop_failed {
     0
@@ -131,6 +134,7 @@ async fn run_watch(
   save_history~ : async (@history.History) -> Bool = async fn(history) {
     save(history)
   },
+  print~ : (String) -> Unit = fn(s) { println(s) },
 ) -> Bool {
   // 轮询和落盘拆成两个任务：消费者按序把快照写进磁盘，轮询只负责
   // `poll` + `push`，写完一条再去读剪贴板。回调里直接 `save` 的话，一次
@@ -157,11 +161,11 @@ async fn run_watch(
               let kind = @history.classify(text)
               let preview = @history.summary(text, 48)
               if kind.is_secret {
-                println(
+                print(
                   "+ [\{kind.label}] \{@history.mask(preview)}  (\{text.length()} 字符)",
                 )
               } else {
-                println("+ [\{kind.label}] \{preview}")
+                print("+ [\{kind.label}] \{preview}")
               }
               // 队列满时不静默丢弃：更新 latest，消费者空闲时会刷盘。
               latest.val = Some(saved)
