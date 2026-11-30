@@ -236,7 +236,7 @@ test "固定条目在满载时也不被淘汰" {
   h.pin(0)
   h.push_until_full(1L)
   assert_eq(h.len(), max_entries)
-  // 固定条目永远不被淘汰，始终在顶部
+  // 未固定条目被淘汰时，固定条目仍在顶部
   assert_true(h.get(0).unwrap().pinned)
   assert_eq(h.get(0).unwrap().text, "keep-me")
   assert_eq(head_texts(h, 3), [
@@ -321,7 +321,7 @@ test "get / remove_at / pin / unpin 越界是安全的空操作" {
 }
 
 ///|
-test "pin 固定到顶部，unpin 移到未固定段顶部" {
+test "pin 固定到固定段末尾，unpin 移到未固定段顶部" {
   let h = mk()
   h.push("a", 1L) |> ignore
   h.push("b", 2L) |> ignore

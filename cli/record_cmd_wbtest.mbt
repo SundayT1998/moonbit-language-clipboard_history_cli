@@ -101,7 +101,7 @@ async test "pin 对已固定条目重复操作不虚报数量" {
 }
 
 ///|
-async test "pin 把条目移到列表顶部，unpin 移到未固定段顶部" {
+async test "pin 放到固定段末尾，unpin 移到未固定段顶部" {
   with_tmp_history(async fn(path) {
     // 夹具固定段：pinned note(#0)；未固定段：password(#1)、git(#2)、URL(#3)
     let pin_args = { ..default_args("pin"), positional: ["2"], }

@@ -6,7 +6,7 @@ pub(all) struct Entry {
   ts : Int64
   /// 重复复制次数
   hits : Int32
-  /// 固定条目位于列表顶部，不会被上限淘汰、也不参与同内容合并
+  /// 固定条目位于列表前部的固定段，优先保留、也不参与同内容合并
   pinned : Bool
   kind_label : String
   is_secret : Bool
@@ -73,7 +73,7 @@ pub fn History::is_empty(self : History) -> Bool {
 }
 
 ///|
-/// 清空。`keep_pinned` 为真时保留固定条目（仍在列表顶部）。
+/// 清空。`keep_pinned` 为真时保留固定条目（仍在固定段）。
 pub fn History::clear(self : History, keep_pinned~ : Bool = false) -> Unit {
   if keep_pinned {
     self.entries = self.entries.iter().filter(fn(e) { e.pinned }).collect()
@@ -246,7 +246,7 @@ pub fn History::remove_at(self : History, index : Int32) -> Unit {
 }
 
 ///|
-/// 把条目固定到列表顶部。固定条目之间保持原有相对顺序，条目本身的内容与 hits 不变。
+/// 把条目放到固定段末尾。固定条目之间保持原有相对顺序，条目本身的内容与 hits 不变。
 /// 越界下标是安全的空操作。
 pub fn History::pin(self : History, index : Int32) -> Unit {
   if index < 0 || index >= self.entries.length() {
