@@ -40,6 +40,8 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
+/* execve 需要显式传入环境；POSIX 不在头文件里声明 environ。 */
+extern char **environ;
 #endif
 
 #define MTUCK_RC_OK 0
@@ -403,14 +405,35 @@ uint64_t mtuck_clipboard_change_token(void) {
 #else
 /* --------------------------------------------------------------- 类 Unix */
 
-static int mtuck_redirect_stdin(const char *input_path) {
-  int fd = open(input_path, O_RDONLY);
-  if (fd < 0) {
+/* 在 PATH 里解析出工具的绝对路径。与 MoonBit 侧 is_command_in 的判定一致：
+ * 只接受绝对路径目录（以 '/' 开头），跳过空段和相对目录，避免 PATH 末尾的
+ * `:` 或 `.` 让当前工作目录里的同名程序被当成后端执行。
+ * 返回 malloc 出来的字符串（out），调用方负责 free；失败返回 0。 */
+static int mtuck_resolve_tool(const char *name, char *out, size_t out_size) {
+  if (name == NULL || name[0] == '\0' || strchr(name, '/') != NULL) {
     return 0;
   }
-  dup2(fd, STDIN_FILENO);
-  close(fd);
-  return 1;
+  const char *path = getenv("PATH");
+  if (path == NULL || path[0] == '\0') {
+    return 0;
+  }
+  const char *cur = path;
+  for (;;) {
+    const char *sep = strchr(cur, ':');
+    size_t len = sep != NULL ? (size_t)(sep - cur) : strlen(cur);
+    /* 只认 Unix 绝对路径；空段、'.'、相对目录统统跳过。 */
+    if (len > 0 && len < out_size && cur[0] == '/') {
+      int written = snprintf(out, out_size, "%.*s/%s", (int)len, cur, name);
+      if (written > 0 && (size_t)written < out_size && access(out, X_OK) == 0) {
+        return 1;
+      }
+    }
+    if (sep == NULL) {
+      break;
+    }
+    cur = sep + 1;
+  }
+  return 0;
 }
 
 /* 把读到的字节追加进 out，返回 1 表示成功。 */
@@ -431,9 +454,11 @@ static int mtuck_append(mtuck_buffer *out, const char *chunk, ssize_t len) {
 static int32_t mtuck_child_timeout_ms(void) {
   const char *override = getenv("MTUCK_CLIPBOARD_TIMEOUT_MS");
   if (override != NULL && override[0] != '\0') {
-    int value = atoi(override);
-    if (value >= 10) {
-      return value;
+    long value = strtol(override, NULL, 10);
+    /* 上限与 MoonBit 侧 --interval 一致；防止环境变量意外设成天文数字
+     * 让 watch / copy 卡住几十天。 */
+    if (value >= 10 && value <= 60000) {
+      return (int32_t)value;
     }
   }
   return MTUCK_CHILD_TIMEOUT_MS;
@@ -444,7 +469,8 @@ static int32_t mtuck_child_timeout_ms(void) {
  * 超时后先 SIGTERM 再 SIGKILL，原因见 mtuck_child_timeout_ms。 */
 static int mtuck_run_child(
   const mtuck_tool *tool,
-  const char *input_path,
+  const char *resolved_path,
+  int input_fd,
   mtuck_buffer *collected
 ) {
   int out_pipe[2] = {-1, -1};
@@ -463,8 +489,11 @@ static int mtuck_run_child(
   }
   if (pid == 0) {
     int devnull = open("/dev/null", O_RDWR);
-    if (input_path != NULL) {
-      if (!mtuck_redirect_stdin(input_path)) {
+    if (input_fd >= 0) {
+      /* 临时文件已经 unlink，只通过 fd 交给子进程，不存在路径被替换的窗口。
+       * fork 后父子共享同一个 open file description，偏移量也共享，所以
+       * 每次子进程读取前都先回到文件头，重试下一个工具时才有完整输入。 */
+      if (lseek(input_fd, 0, SEEK_SET) < 0 || dup2(input_fd, STDIN_FILENO) < 0) {
         _exit(126);
       }
     } else if (devnull >= 0) {
@@ -481,8 +510,10 @@ static int mtuck_run_child(
       dup2(devnull, STDERR_FILENO);
       close(devnull);
     }
-    execvp(tool->program, (char *const *)tool->argv);
-    /* execvp 失败：沿用 shell 的约定，127 = 命令不存在，126 = 不可执行 */
+    /* execve 用父进程已经解析好的绝对路径，绝不重新搜 PATH：
+     * 否则探测阶段认可的工具名可能在 exec 时被当前目录里的同名程序顶掉。 */
+    execve(resolved_path, (char *const *)tool->argv, environ);
+    /* 沿用 shell 的约定：127 = 命令不存在，126 = 不可执行 */
     _exit(errno == ENOENT ? 127 : 126);
   }
 
@@ -578,15 +609,23 @@ static int mtuck_run_child(
 static int mtuck_try_tools(
   const mtuck_tool *tools,
   int count,
-  const char *input_path,
+  int input_fd,
   mtuck_buffer *collected,
   int write_mode
 ) {
   int saw_missing = 0;
   int saw_exec_error = 0;
   for (int i = 0; i < count; i++) {
-    int rc = mtuck_run_child(&tools[i], input_path, collected);
+    char resolved[4096];
+    if (!mtuck_resolve_tool(tools[i].program, resolved, sizeof(resolved))) {
+      saw_missing = 1;
+      continue;
+    }
+    int rc = mtuck_run_child(&tools[i], resolved, input_fd, collected);
     if (rc == 0) {
+      if (input_fd >= 0) {
+        close(input_fd);
+      }
       return MTUCK_RC_OK;
     }
     if (collected != NULL && collected->data != NULL) {
@@ -599,6 +638,9 @@ static int mtuck_try_tools(
     } else if (rc == 126) {
       saw_exec_error = 1;
     }
+  }
+  if (input_fd >= 0) {
+    close(input_fd);
   }
   if (saw_missing && !saw_exec_error) {
     return MTUCK_RC_NO_BACKEND;
@@ -635,20 +677,24 @@ static const mtuck_tool mtuck_write_tools[] = {
 #define MTUCK_WRITE_TOOL_COUNT ((int)(sizeof(mtuck_write_tools) / sizeof(mtuck_write_tools[0])))
 
 /* 临时文件：xclip / wl-copy 都要从 stdin 读，跨进程写管道容易在 fork 后
- * 复制一份写端导致子进程永远等不到 EOF，所以先把文本落到临时文件再重定向。 */
-static int mtuck_make_temp_file(const char *text, int32_t len, char *path, size_t path_size) {
+ * 复制一份写端导致子进程永远等不到 EOF，所以先把文本落到临时文件再重定向。
+ * 创建后立即 unlink：只通过 fd 把内容交给子进程，路径不再出现在文件系统里，
+ * 同用户其他进程也无法替换文件内容。返回打开的 fd（已定位到文件头），失败返回 -1。 */
+static int mtuck_make_temp_file(const char *text, int32_t len) {
+  char path[4096];
   const char *dir = getenv("TMPDIR");
   if (dir == NULL || dir[0] == '\0') {
     dir = "/tmp";
   }
-  int written = snprintf(path, path_size, "%s/mtuck-clip-XXXXXX", dir);
-  if (written <= 0 || (size_t)written >= path_size) {
-    return 0;
+  int written = snprintf(path, sizeof(path), "%s/mtuck-clip-XXXXXX", dir);
+  if (written <= 0 || (size_t)written >= sizeof(path)) {
+    return -1;
   }
   int fd = mkstemp(path);
   if (fd < 0) {
-    return 0;
+    return -1;
   }
+  unlink(path); /* 之后内容只存在于这个 fd 里，没有任何路径可以替换它 */
   int32_t offset = 0;
   while (offset < len) {
     ssize_t put = write(fd, text + offset, (size_t)(len - offset));
@@ -657,29 +703,38 @@ static int mtuck_make_temp_file(const char *text, int32_t len, char *path, size_
         continue;
       }
       close(fd);
-      unlink(path);
-      return 0;
+      return -1;
     }
     offset += (int32_t)put;
   }
-  close(fd);
-  return 1;
+  if (lseek(fd, 0, SEEK_SET) < 0) {
+    close(fd);
+    return -1;
+  }
+  return fd;
 }
 
 static int mtuck_read_native(mtuck_buffer *out) {
   out->data = NULL;
   out->len = 0;
-  return mtuck_try_tools(mtuck_read_tools, MTUCK_READ_TOOL_COUNT, NULL, out, 0);
+  return mtuck_try_tools(mtuck_read_tools, MTUCK_READ_TOOL_COUNT, -1, out, 0);
 }
 
 static int mtuck_write_native(const char *text, int32_t len) {
-  char path[4096];
-  if (!mtuck_make_temp_file(text, len, path, sizeof(path))) {
+  if (len > MTUCK_MAX_TEXT) {
     return MTUCK_RC_WRITE_FAILED;
   }
-  int rc = mtuck_try_tools(mtuck_write_tools, MTUCK_WRITE_TOOL_COUNT, path, NULL, 1);
-  unlink(path);
-  return rc;
+  int input_fd = mtuck_make_temp_file(text, len);
+  if (input_fd < 0) {
+    return MTUCK_RC_WRITE_FAILED;
+  }
+  return mtuck_try_tools(
+    mtuck_write_tools,
+    MTUCK_WRITE_TOOL_COUNT,
+    input_fd,
+    NULL,
+    1
+  );
 }
 
 #else
