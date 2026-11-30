@@ -19,6 +19,8 @@ async test "run_watch 停止时把最新历史落盘" {
       }
     },
     initial=None,
+    // 测试不依赖平台变更计数：否则 macOS / Windows 上快路径会跳过读取
+    token=fn() { None },
   )
   let failed = run_watch(history, watcher, 0, stop=fn() { stop.val }, save_history=fn(
     h,

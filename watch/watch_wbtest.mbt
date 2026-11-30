@@ -26,7 +26,7 @@ async test "poll 只在内容变化时返回 Changed" {
 ///|
 async test "poll 把空白与空读取当作 Idle" {
   let read = fake_reader([Some("   "), None])
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   assert_eq(watcher.poll(), Idle)
   assert_eq(watcher.poll(), Idle)
 }
@@ -34,7 +34,7 @@ async test "poll 把空白与空读取当作 Idle" {
 ///|
 async test "poll 把后端错误转成 Failed" {
   let read : async () -> Result[String?, String] = fn() { Err("no backend") }
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   assert_eq(watcher.poll(), Failed("no backend"))
 }
 
@@ -48,7 +48,7 @@ async test "poll 读失败后仍会刷新 last_token" {
       Ok(Some("after"))
     }
   }
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   assert_eq(watcher.poll(), Failed("no clipboard"))
   // 失败后 last_token 已被更新，下一轮即使后端不报错也能读到新内容
   failing = false
@@ -67,7 +67,7 @@ async test "watch_loop 连续读失败只回调一次错误，之后恢复正常
       Ok(Some("after"))
     }
   }
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   let errors : Array[String] = []
   let mut changes = 0
   watch_loop(
@@ -92,7 +92,7 @@ async test "poll 的读取器抛异常时转成 Failed" {
   let read : async () -> Result[String?, String] = fn() raise {
     raise Failure("boom")
   }
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   match watcher.poll() {
     Failed(msg) => assert_true(msg.contains("boom"))
     other => abort("预期 Failed，实际 \{Repr(other)}")
@@ -102,7 +102,7 @@ async test "poll 的读取器抛异常时转成 Failed" {
 ///|
 async test "poll 会把内容首尾空白去掉再比较" {
   let read = fake_reader([Some("  a  "), Some(" a"), Some("b ")])
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   // 第一次读到的 a 是“新内容”，之后空白差异不算变化
   assert_eq(watcher.poll(), Changed("a"))
   assert_eq(watcher.poll(), Idle)
@@ -139,7 +139,7 @@ async test "有变更计数时，计数不变就不再去读剪贴板" {
 ///|
 async test "poll 在连续变化时每条都能被看到" {
   let read = fake_reader([Some("1"), Some("2"), Some("3"), Some("4")])
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   let seen = []
   for _ in 0..<4 {
     seen.push(watcher.poll())
@@ -150,7 +150,7 @@ async test "poll 在连续变化时每条都能被看到" {
 ///|
 async test "watch_loop 在回调返回 false 时立刻退出" {
   let read = fake_reader([Some("1"), Some("2"), Some("3")])
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   let seen = []
   watch_loop(watcher, 0, fn(text) {
     seen.push(text)
@@ -161,17 +161,19 @@ async test "watch_loop 在回调返回 false 时立刻退出" {
 
 ///|
 async test "watch_loop 错误恢复后再次出错会重新上报" {
-  // 序列：失败 → 成功 → 再次失败 → 回调退出
-  let mut phase = 0
-  let read : async () -> Result[String?, String] = fn() noraise {
-    phase = phase + 1
-    match phase {
+  // 序列：失败 → 成功 → 再次失败 → 成功 → 第二次变化时退出。
+  // 回调前一次返回 true，循环才会走到第三次读取。
+  let mut calls = 0
+  let read : async () -> Result[String?, String] = fn() {
+    calls = calls + 1
+    match calls {
       1 => Err("first")
+      2 => Ok(Some("ok"))
       3 => Err("second")
-      _ => Ok(Some("ok-\{phase}"))
+      _ => Ok(Some("done"))
     }
   }
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   let errors = []
   let changes = []
   watch_loop(
@@ -179,14 +181,13 @@ async test "watch_loop 错误恢复后再次出错会重新上报" {
     0,
     fn(text) {
       changes.push(text)
-      false
+      changes.length() < 2
     },
     on_error=fn(msg) { errors.push(msg) },
   )
-  // 第一次错误上报；成功一次后错误状态被清掉，第二次错误会再报
-  assert_eq(changes, ["ok-2"])
-  assert_eq(errors.length(), 1)
-  assert_eq(errors[0], "first")
+  // 成功读取会清掉错误去重状态，因此两次失败都应上报
+  assert_eq(changes, ["ok", "done"])
+  assert_eq(errors, ["first", "second"])
 }
 
 ///|
@@ -200,7 +201,7 @@ async test "watch_loop 期间连续失败只报一次同样的错误" {
       Err("same")
     }
   }
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   let errors = []
   watch_loop(watcher, 0, fn(_) { false }, on_error=fn(msg) { errors.push(msg) })
   assert_eq(errors, ["same"])
@@ -218,7 +219,7 @@ async test "watch_loop 空读不会重置错误去重状态" {
       _ => Ok(Some("done"))
     }
   }
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   let errors = []
   watch_loop(watcher, 0, fn(_) { false }, on_error=fn(msg) { errors.push(msg) })
   assert_eq(errors, ["no clipboard"])
@@ -243,7 +244,7 @@ async test "有变更计数时启动瞬间内容不会被重复记录" {
 ///|
 async test "poll 对大小写与换行的变化敏感" {
   let read = fake_reader([Some("Hello"), Some("hello"), Some("hello\n")])
-  let watcher = Watcher::new(read)
+  let watcher = Watcher::new(read, token=fn() { None })
   assert_eq(watcher.poll(), Changed("Hello"))
   assert_eq(watcher.poll(), Changed("hello"))
   // 尾部换行被 trim 掉，与上一条相同
