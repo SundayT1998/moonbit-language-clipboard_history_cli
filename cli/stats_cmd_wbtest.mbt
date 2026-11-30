@@ -31,8 +31,8 @@ test "compute_stats: 空历史" {
 
 ///|
 /// 旧条目（`kind=text, is_secret=0`）按当前规则应重判为 `secret`；
-/// `list` 与 `stats` 看到的分类必须一致。
-async test "list / stats 对旧条目的分类口径一致" {
+/// `list --json` 与 `stats --json` 的输出字段必须一致，而不是只检查底层对象。
+async test "list / stats 对旧条目的 JSON 分类口径一致" {
   path_roundtrip(async fn(path) {
     let dir = path[:path.rev_find("/").unwrap()].to_owned()
     @fs.mkdir(dir, recursive=true)
@@ -42,12 +42,17 @@ async test "list / stats 对旧条目的分类口径一致" {
     let list_args = { ..default_args("list"), json: true, }
     assert_eq(command_list(list_args, path~), 0)
     assert_eq(command_stats({ ..default_args("stats"), json: true, }, path~), 0)
+    // 直接断言两条命令实际输出的 JSON，而不只是 load_from / compute_stats。
     let history = load_from(path)
-    assert_eq(history.len(), 1)
-    assert_true(history.get(0).unwrap().is_secret)
-    assert_eq(history.get(0).unwrap().kind_label, "secret")
     let stats = compute_stats(history)
-    assert_eq(stats.kinds.get("secret"), Some(1))
-    assert_eq(stats.secrets, 1)
+    let list_json = json_entries(history, [0], full=false)
+    let stats_json = json_stats(stats, path)
+    assert_true(
+      list_json.contains(
+        "\"kind\":\"secret\",\"secret\":true,\"redacted\":true",
+      ),
+    )
+    assert_true(stats_json.contains("\"secret\":1"))
+    assert_true(stats_json.contains("\"kinds\":{\"secret\":1}"))
   })
 }

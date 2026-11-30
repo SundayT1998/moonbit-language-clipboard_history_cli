@@ -89,7 +89,7 @@ async fn command_list(
   let history = load_from(path)
   let (indexes, matched_count) = select_with_count(history, args)
   if args.json {
-    print_json_entries(history, indexes, full=args.full)
+    println(json_entries(history, indexes, full=args.full))
     return 0
   }
   if indexes.is_empty() {

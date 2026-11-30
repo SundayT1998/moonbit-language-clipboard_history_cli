@@ -139,9 +139,16 @@ test "classify: 多行逐行扫描，任一行是敏感赋值即算密钥" {
   assert_true(classify("api_key=abcd\nkubectl get pods").is_secret)
   assert_true(classify("line1\nsecret: xxx\nline3").is_secret)
   assert_false(classify("line1\nline2\nline3").is_secret)
-  // 多行里的 URL / JWT 结构：JWT 逐行识别，URL 整体仍不参与结构判定
-  assert_true(
-    classify("note\nEyjJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig").is_secret,
+  // 多行里的 URL / JWT 结构：JWT 逐行识别并保留 `jwt` 标签，与单行口径一致；
+  // URL 整体仍不参与结构判定。
+  let jwt = classify("note\nEyjJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig")
+  assert_true(jwt.is_secret)
+  assert_eq(jwt.label, "jwt")
+  // 普通敏感赋值保持通用 secret 标签；私钥块也是 secret。
+  assert_eq(classify("note\napi_key=abcd").label, "secret")
+  assert_eq(
+    classify("note\n-----BEGIN RSA PRIVATE KEY-----\nxxx").label,
+    "secret",
   )
   assert_eq(classify("https://example.com\nextra").label, "text")
 }

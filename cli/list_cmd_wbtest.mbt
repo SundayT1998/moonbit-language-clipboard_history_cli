@@ -15,6 +15,31 @@ async test "command_list: 正常列出返回 0" {
 }
 
 ///|
+test "list --json: redacted 只对密钥生效，-f 输出原文" {
+  let history = sample_history()
+  // sample_history 的最新一条是固定普通文本 #0，密钥在 #1。
+  let indexes = [0, 1]
+  let redacted = json_entries(history, indexes, full=false)
+  assert_true(
+    redacted.contains(
+      "\"index\":1,\"ts\":1700000200000,\"hits\":1,\"pinned\":false,\"kind\":\"secret\",\"secret\":true,\"redacted\":true",
+    ),
+  )
+  assert_true(
+    redacted.contains("\"index\":0") && redacted.contains("\"redacted\":false"),
+  )
+  let full = json_entries(history, indexes, full=true)
+  assert_true(
+    full.contains(
+      "\"kind\":\"secret\",\"secret\":true,\"redacted\":false,\"text\":\"password=hunter2\"",
+    ),
+  )
+  assert_true(
+    full.contains("\"index\":0") && full.contains("\"redacted\":false"),
+  )
+}
+
+///|
 async test "command_list: 没有匹配仍返回 0，空历史也一样" {
   with_tmp_history(async fn(path) {
     let args = { ..default_args("list"), query: Some("nope"), }

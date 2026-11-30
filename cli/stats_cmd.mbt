@@ -38,7 +38,7 @@ async fn command_stats(args : Args, path~ : String = history_path()) -> Int32 {
   let history = load_from(path)
   let stats = compute_stats(history)
   if args.json {
-    print_json_stats(stats, path)
+    println(json_stats(stats, path))
     return 0
   }
   println("条目     \{stats.total} / \{@history.max_entries}")

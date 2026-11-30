@@ -5,6 +5,17 @@
 /// 参数错误、未知命令返回 2，对应文档里“用法错误”的退出码。
 
 ///|
+/// CLI 显示的版本号。与 `moon.mod` 的 `version` 保持一致；修改版本时两处同步。
+/// 注意：MoonBit 代码无法在运行时读取 `moon.mod`，所以这里用常量。
+const VERSION : String = "0.1.3"
+
+///|
+/// 版本子命令打印的内容。拆出来供测试断言，避免只检查退出码而漏掉版本回归。
+pub fn version_text() -> String {
+  "mtuck \{VERSION}"
+}
+
+///|
 /// 执行一条命令并返回退出码。`args` 含程序名（`@env.args()` 的返回值），
 /// 由 `cmd/main` 的 `main` 交给 `@env.exit`。
 pub async fn run(args : Array[String]) -> Int32 {
@@ -52,7 +63,7 @@ async fn dispatch(
       0
     }
     "version" | "--version" => {
-      println("mtuck 0.1.2")
+      println(version_text())
       0
     }
     "watch" => command_watch(parsed, read=read_clip)

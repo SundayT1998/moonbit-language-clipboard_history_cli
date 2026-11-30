@@ -8,6 +8,12 @@ async test "run_inner: help 与 version 返回 0" {
 }
 
 ///|
+test "version_text 与 moon.mod 版本一致" {
+  // 守卫版本回归：改 moon.mod 时必须同步这里的常量
+  assert_eq(version_text(), "mtuck 0.1.3")
+}
+
+///|
 async test "run_inner: 未知命令返回 2" {
   assert_eq(run_inner(["mtuck", "frobnicate"]), 2)
   // 大小写敏感：`List` 不是 `list`

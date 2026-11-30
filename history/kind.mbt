@@ -470,7 +470,9 @@ pub fn classify(text : String) -> Kind {
   for line in trimmed.split("\n") {
     let kind = classify_line(line.to_owned())
     if kind.is_secret {
-      return secret_kind
+      // 保留命中行的原始类型（`jwt` / `secret` / ...），让多行 JWT 与单行
+      // JWT 在 list/stats 的统计口径一致；私钥块已在上面统一为 secret。
+      return kind
     }
   }
   text_kind

@@ -25,12 +25,13 @@ fn json_escape(s : String) -> String {
 }
 
 ///|
-/// `list --json`：把选中的条目拼成 JSON 数组打出来。
-fn print_json_entries(
+/// `list --json`：把选中的条目拼成 JSON 数组文本。返回字符串而不是直接打印，
+/// 让命令只负责 I/O、测试可以直接断言字段（尤其是 `redacted`）。
+fn json_entries(
   history : @history.History,
   indexes : Array[Int32],
   full~ : Bool,
-) -> Unit {
+) -> String {
   let out = StringBuilder()
   out.write_string("[")
   let mut first = true
@@ -57,12 +58,12 @@ fn print_json_entries(
     }
   }
   out.write_string("]")
-  println(out.to_string())
+  out.to_string()
 }
 
 ///|
-/// `stats --json`：条目规模、类型分布和存储路径。
-fn print_json_stats(stats : Stats, path : String) -> Unit {
+/// `stats --json`：条目规模、类型分布和存储路径。返回字符串供测试直接断言。
+fn json_stats(stats : Stats, path : String) -> String {
   let out = StringBuilder()
   out.write_string("{\"total\":\{stats.total}")
   out.write_string(",\"pinned\":\{stats.pinned},\"secret\":\{stats.secrets}")
@@ -79,7 +80,7 @@ fn print_json_stats(stats : Stats, path : String) -> Unit {
     out.write_string("\"\{json_escape(k)}\":\{v}")
   }
   out.write_string("}}")
-  println(out.to_string())
+  out.to_string()
 }
 
 ///|

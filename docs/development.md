@@ -18,8 +18,10 @@ git config core.hooksPath .githooks   # 每次 commit 自动 moon check
 
 CI 在 [`.github/workflows/check.yml`](../.github/workflows/check.yml) 与 [`.cnb.yml`](../.cnb.yml)：
 `moon check` → `moon fmt --check` → `moon test` → `moon build --release`。
-GitHub Actions 按 `ubuntu-latest` / `macos-latest` 矩阵跑，Linux 用 Xvfb + `xclip`、
-macOS 用 `osascript` 在真实剪贴板上做 `watch` / `copy` 冒烟测试。
+GitHub Actions 按 `ubuntu-latest` / `macos-latest` / `windows-latest` 矩阵跑（Windows 用 MSVC
+准备 `cl.exe`，并在真剪贴板上做 `Set-Clipboard` / `Get-Clipboard` 冒烟）；
+Linux 用 Xvfb + `xclip` 跑 X11 冒烟，另有独立 job 用 `weston --backend=headless-backend.so`
++ `wl-clipboard` 跑 Wayland 冒烟；macOS 用 `osascript`。
 首次 clone 记得先跑 `moon update`，否则依赖解析会失败（本机 registry 缓存为空时尤其如此）。
 
 发布走 [`.github/workflows/release.yml`](../.github/workflows/release.yml)：

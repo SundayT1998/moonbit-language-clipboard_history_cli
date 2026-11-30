@@ -12,6 +12,8 @@ pub async fn run(Array[String]) -> Int32
 
 pub async fn run_inner(Array[String], read_clip? : async () -> Result[String?, String]) -> Int32
 
+pub fn version_text() -> String
+
 // Errors
 
 // Types and methods
