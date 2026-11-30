@@ -18,6 +18,12 @@
 
 #include "moonbit.h"
 
+/* access()/F_OK 在 mtuck_path_exists 里跨平台（非 Windows）使用，
+ * 不能只放在下面的类 Unix 分支里，否则 macOS 会缺少声明。 */
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 #if defined(_WIN32)
 #include <windows.h>
 #ifdef _MSC_VER
@@ -36,7 +42,6 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
-#include <unistd.h>
 #endif
 
 #define MTUCK_RC_OK 0
