@@ -33,7 +33,7 @@ fn select_with_count(
 }
 
 ///|
-/// 单条预览：`-f` 原样显示，密钥始终打码，其余折成一行并截断。
+/// 单条预览：`-f` 原样显示（含密钥），其余折成一行并截断；密钥默认打码。
 fn entry_preview(e : @history.Entry, full : Bool) -> String {
   if full {
     e.text
