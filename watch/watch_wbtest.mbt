@@ -16,8 +16,8 @@ fn fake_reader(values : Array[String?]) -> async () -> Result[String?, String] {
 ///|
 async test "poll 只在内容变化时返回 Changed" {
   let read = fake_reader([Some("a"), Some("b")])
-  // 启动时的内容也是新内容：watch 可能是在用户刚复制完之后才起来的
-  let watcher = Watcher::new(read, initial=Some("a"))
+  // 启动时无变更计数（Linux 路径）：初始内容不能直接当见过
+  let watcher = Watcher::new(read, initial=Some("a"), token=fn() { None })
   assert_eq(watcher.poll(), Changed("a"))
   assert_eq(watcher.poll(), Changed("b"))
   assert_eq(watcher.poll(), Idle)
@@ -114,24 +114,26 @@ async test "没有变更计数时，启动瞬间的内容也会被记录" {
   // Linux 上没有 changeCount 这类接口，初始值不能直接当成“已经记过”：
   // 用户可能刚刚才复制，watch 还一次都没记
   let read = fake_reader([Some("刚复制的")])
-  let watcher = Watcher::new(read, initial=Some("刚复制的"))
+  let watcher = Watcher::new(read, initial=Some("刚复制的"), token=fn() {
+    None
+  })
   assert_eq(watcher.poll(), Changed("刚复制的"))
 }
 
 ///|
 async test "有变更计数时，计数不变就不再去读剪贴板" {
   // macOS / Windows 上计数就是“变了没”的答案，连文本都不用读。
+  // 注入假计数器，让这条快路径在 Linux CI 上也能被覆盖。
   let reads = Ref(0)
   let read : async () -> Result[String?, String] = fn() {
     reads.val = reads.val + 1
     Ok(Some("旧的"))
   }
-  // 计数接口只在 macOS / Windows 上有，这里只在那些平台上验证
-  if @platform.change_token() is Some(_) {
-    let watcher = Watcher::new(read, initial=Some("旧的"))
-    assert_eq(watcher.poll(), Idle)
-    assert_eq(reads.val, 0)
-  }
+  let watcher = Watcher::new(read, initial=Some("旧的"), token=fn() {
+    Some(1UL)
+  })
+  assert_eq(watcher.poll(), Idle)
+  assert_eq(reads.val, 0)
 }
 
 ///|
@@ -202,6 +204,40 @@ async test "watch_loop 期间连续失败只报一次同样的错误" {
   let errors = []
   watch_loop(watcher, 0, fn(_) { false }, on_error=fn(msg) { errors.push(msg) })
   assert_eq(errors, ["same"])
+}
+
+///|
+async test "watch_loop 空读不会重置错误去重状态" {
+  // 复现：失败 → 空读 Ok(None) → 同样失败，应当只上报一次。
+  let mut calls = 0
+  let read : async () -> Result[String?, String] = fn() {
+    calls = calls + 1
+    match calls {
+      1 | 3 => Err("no clipboard")
+      2 => Ok(None)
+      _ => Ok(Some("done"))
+    }
+  }
+  let watcher = Watcher::new(read)
+  let errors = []
+  watch_loop(watcher, 0, fn(_) { false }, on_error=fn(msg) { errors.push(msg) })
+  assert_eq(errors, ["no clipboard"])
+}
+
+///|
+async test "有变更计数时启动瞬间内容不会被重复记录" {
+  // 注入假计数器，模拟 macOS / Windows：计数不变时首轮 poll 走快路径
+  let counter = Ref(42UL)
+  // 有计数时 initial 已经算“见过”，不需要再读一次；计数变化后第一次读
+  // 拿到的就是新内容。
+  let read = fake_reader([Some("新内容")])
+  let watcher = Watcher::new(read, initial=Some("启动内容"), token=fn() {
+    Some(counter.val)
+  })
+  assert_eq(watcher.poll(), Idle)
+  assert_eq(watcher.poll(), Idle)
+  counter.val = 43UL
+  assert_eq(watcher.poll(), Changed("新内容"))
 }
 
 ///|

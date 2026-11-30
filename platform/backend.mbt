@@ -183,6 +183,7 @@ pub fn socket_path_candidates(display : String) -> Array[String] {
   if number.is_empty() {
     return []
   }
-  // 服务器的 socket 与锁文件；两者有一个在就认为服务器还活着
-  ["/tmp/.X11-unix/X\{number}", "/tmp/.X11-unix/X\{number}.lock"]
+  // 只有真正的 Unix socket 文件能证明服务器还活着。
+  // `.lock` 在 X server 崩溃后会残留，不能当作可达依据。
+  ["/tmp/.X11-unix/X\{number}"]
 }

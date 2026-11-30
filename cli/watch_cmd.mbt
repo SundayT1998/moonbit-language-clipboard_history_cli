@@ -101,7 +101,13 @@ async fn command_watch(
   if !history.is_empty() {
     println("已有 \{history.len()} 条历史")
   }
-  @platform.install_stop_handler() |> ignore
+  // 安装失败时 Ctrl-C 会走默认处理直接结束进程，退出兜底落盘不会执行。
+  // 明确告警，让用户知道此时不能用 Ctrl-C 优雅退出。
+  if !@platform.install_stop_handler() {
+    eprintln(
+      "mtuck: 警告：无法安装 SIGINT 处理器，Ctrl-C 将直接退出且不会兜底落盘",
+    )
+  }
   let saved = history
   let loop_failed = run_watch(
     saved,

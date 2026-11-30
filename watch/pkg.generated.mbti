@@ -24,10 +24,12 @@ pub impl @debug.Debug for Poll
 
 pub(all) struct Watcher {
   read : async () -> Result[String?, String]
+  token : () -> UInt64?
   mut last_token : UInt64?
   mut last_text : String?
+  mut read_got_text : Bool
 }
-pub fn Watcher::new(async () -> Result[String?, String], initial? : String?) -> Self
+pub fn Watcher::new(async () -> Result[String?, String], initial? : String?, token? : () -> UInt64?) -> Self
 pub async fn Watcher::poll(Self) -> Poll
 
 // Type aliases

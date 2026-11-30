@@ -28,10 +28,34 @@ int32_t mtuck_install_stop_handler(void) {
 int32_t mtuck_stop_requested(void) { return mtuck_stop_flag; }
 
 #if defined(__APPLE__)
+#include <dlfcn.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 
+/* 与 clipboard_backend.c 同样：先加载 AppKit，objc_getClass 才有意义。 */
+static int mtuck_appkit_loaded = 0;
+
+static int mtuck_load_appkit(void) {
+  if (mtuck_appkit_loaded) {
+    return 1;
+  }
+  void *handle = dlopen(
+    "/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY);
+  if (handle == NULL) {
+    return 0;
+  }
+  void (*load_fn)(void) = (void (*)(void))dlsym(handle, "NSApplicationLoad");
+  if (load_fn != NULL) {
+    load_fn();
+  }
+  mtuck_appkit_loaded = 1;
+  return 1;
+}
+
 uint64_t mtuck_clipboard_change_token(void) {
+  if (!mtuck_load_appkit()) {
+    return 0;
+  }
   Class pbcls = objc_getClass("NSPasteboard");
   if (pbcls == NULL) {
     return 0;

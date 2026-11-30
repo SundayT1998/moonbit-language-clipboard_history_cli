@@ -44,6 +44,11 @@ test "classify: 密钥赋值" {
 test "classify: 带账号的 dsn 算密钥" {
   assert_true(classify("postgres://user:pass@host/db").is_secret)
   assert_false(classify("postgres://host/db").is_secret)
+  // 百分号编码的冒号同样代表 userinfo，不能当普通 DSN 明文输出
+  assert_true(classify("postgres://admin%3Apass@db.example.com/prod").is_secret)
+  assert_true(classify("postgres://admin%3apass@db.example.com/prod").is_secret)
+  // 编码后的斜杠 / at 不该被误判成 userinfo
+  assert_false(classify("postgres://admin%2Fpass@db.example.com").is_secret)
 }
 
 ///|

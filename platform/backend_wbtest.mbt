@@ -102,13 +102,10 @@ test "空字符串的 DISPLAY 当作没设" {
 }
 
 ///|
-test "socket_path_candidates 只认本地 display" {
-  assert_eq(socket_path_candidates(":0"), [
-    "/tmp/.X11-unix/X0", "/tmp/.X11-unix/X0.lock",
-  ])
-  assert_eq(socket_path_candidates(":1.0"), [
-    "/tmp/.X11-unix/X1", "/tmp/.X11-unix/X1.lock",
-  ])
+test "socket_path_candidates 只认本地 display 的真实 socket" {
+  // X server 崩溃后 .lock 会残留，只有 socket 文件能证明服务器可达
+  assert_eq(socket_path_candidates(":0"), ["/tmp/.X11-unix/X0"])
+  assert_eq(socket_path_candidates(":1.0"), ["/tmp/.X11-unix/X1"])
   // 走 TCP 的 display 没法通过 socket 文件判断，交给后端自己连
   assert_eq(socket_path_candidates("host:0"), [])
   assert_eq(socket_path_candidates(""), [])

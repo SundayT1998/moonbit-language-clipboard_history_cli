@@ -39,9 +39,14 @@ pub extend Poll with @debug.Debug::{to_repr}
 /// 上层不必碰真实的系统剪贴板。
 pub(all) struct Watcher {
   read : async () -> Result[String?, String]
+  /// 变更计数来源，默认取宿主平台实现；测试里可注入假计数器，
+  /// 让 macOS / Windows 的快路径也能在任意平台上覆盖。
+  token : () -> UInt64?
   mut last_token : UInt64?
   mut last_text : String?
-  /// 上一次读取的失败信息，用于错误去重
+  /// 最近一次 poll 是否真正读到了非空文本。`watch_loop` 用它判断
+  /// 后端是否已恢复；空读、无变化和读取失败都不清除错误去重状态。
+  mut read_got_text : Bool
 }
 
 ///|
@@ -56,16 +61,19 @@ pub(all) struct Watcher {
 pub fn Watcher::new(
   read : async () -> Result[String?, String],
   initial? : String?,
+  token~ : () -> UInt64? = fn() { @platform.change_token() },
 ) -> Watcher {
-  let token = @platform.change_token()
+  let start_token = token()
   {
     read,
-    last_token: token,
-    last_text: match (token, initial) {
+    token,
+    last_token: start_token,
+    last_text: match (start_token, initial) {
       // 有计数：初始内容已经算“见过”了
       (Some(_), Some(Some(text))) => Some(text.trim().to_owned())
       _ => None
     },
+    read_got_text: false,
   }
 }
 
@@ -79,8 +87,10 @@ pub fn Watcher::new(
 /// 查询接口，只能读文本比对；macOS 的 `NSPasteboard.changeCount`、Windows 的
 /// `GetClipboardSequenceNumber` 是现成的轻量变更计数，省掉整段文本的读。
 pub async fn Watcher::poll(self : Watcher) -> Poll {
-  let token = @platform.change_token()
+  let token = (self.token)()
   if token is Some(t) && self.last_token is Some(prev) && t == prev {
+    // 快路径没有真正读剪贴板，不改变读取状态
+    self.read_got_text = false
     return Idle
   }
   self.last_token = token
@@ -91,15 +101,29 @@ pub async fn Watcher::poll(self : Watcher) -> Poll {
     e => Err(e.to_string())
   }
   match text {
-    Err(msg) => Failed(msg)
-    Ok(None) => Idle
+    Err(msg) => {
+      self.read_got_text = false
+      Failed(msg)
+    }
+    Ok(None) => {
+      // 空内容：读成功但没有文本，不算“后端恢复”
+      self.read_got_text = false
+      Idle
+    }
     Ok(Some(t)) => {
       let norm = t.trim().to_owned()
-      if norm.is_empty() || (self.last_text is Some(prev) && prev == norm) {
+      if norm.is_empty() {
+        self.read_got_text = false
         Idle
       } else {
-        self.last_text = Some(norm)
-        Changed(norm)
+        // 真正读到了非空文本（即使与上一条相同）
+        self.read_got_text = true
+        if self.last_text is Some(prev) && prev == norm {
+          Idle
+        } else {
+          self.last_text = Some(norm)
+          Changed(norm)
+        }
       }
     }
   }
@@ -118,14 +142,15 @@ pub async fn watch_loop(
   // 错误去重状态：反复读到同样的失败只报一次。
   let mut reported : String? = None
   while !should_stop() {
-    match watcher.poll() {
-      Changed(text) => {
-        reported = None
-        if !on_change(text) {
-          break
-        }
-      }
-      Idle => reported = None
+    let result = watcher.poll()
+    // 只有真正读到文本才算“后端恢复”；空读 / 无变化 / 读取失败
+    // 都不清掉去重状态，否则中间夹一次 Ok(None) 会让同一错误重复上报。
+    if watcher.read_got_text {
+      reported = None
+    }
+    match result {
+      Changed(text) => if !on_change(text) { break }
+      Idle => ()
       Failed(msg) => {
         let repeated = match reported {
           Some(prev) => prev == msg

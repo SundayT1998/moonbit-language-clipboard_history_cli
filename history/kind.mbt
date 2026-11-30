@@ -308,9 +308,49 @@ fn contains_keyword(s : String, keywords : Array[String]) -> Bool {
 }
 
 ///|
-/// `user:pass@` 形式的账号密码：`@` 前面同一段里要有冒号。
+/// 把 URL 里的 `%XX` 还原成对应字符，只用于 userinfo 判定。
+/// 只有形如 `%3A` / `%3a` 的百分号编码会被解码；其他内容原样保留。
+/// 这样 `admin%3Apass@host` 也会被当作带口令的连接串。
+fn decode_percent(s : String) -> String {
+  let chars = s.to_array()
+  let out = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if chars[i] == '%' && i + 2 < chars.length() {
+      let hi = hex_value(chars[i + 1])
+      let lo = hex_value(chars[i + 2])
+      match (hi, lo) {
+        (Some(h), Some(l)) => {
+          out.write_char(Int32::unsafe_to_char(h * 16 + l))
+          i = i + 3
+          continue
+        }
+        _ => ()
+      }
+    }
+    out.write_char(chars[i])
+    i = i + 1
+  }
+  out.to_string()
+}
+
+///|
+fn hex_value(c : Char) -> Int32? {
+  if c >= '0' && c <= '9' {
+    Some(c.to_int() - '0'.to_int())
+  } else if c >= 'a' && c <= 'f' {
+    Some(c.to_int() - 'a'.to_int() + 10)
+  } else if c >= 'A' && c <= 'F' {
+    Some(c.to_int() - 'A'.to_int() + 10)
+  } else {
+    None
+  }
+}
+
+///|
+/// `user:pass@` 形式的账号密码：`@` 前面同一段里要有冒号（含 `%3A` 编码）。
 fn has_userinfo(s : StringView) -> Bool {
-  let text = s.to_owned()
+  let text = decode_percent(s.to_owned())
   let mut seg = StringBuilder()
   for c in text {
     if c == '@' {

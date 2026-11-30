@@ -24,6 +24,7 @@
 #pragma comment(lib, "user32.lib")
 #endif
 #elif defined(__APPLE__)
+#include <dlfcn.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #else
@@ -181,8 +182,29 @@ static int mtuck_write_native(const char *text, int32_t len) {
 #elif defined(__APPLE__)
 /* ----------------------------------------------------------------- AppKit */
 
-/* 编译期没有 AppKit 头文件时，用 objc runtime 直接发消息：
- * 链接期必然有 libobjc，AppKit 在运行期按名字查找，找不到就是“没有后端”。 */
+/* 编译期没有 AppKit 头文件时，用 objc runtime 直接发消息。
+ * AppKit 默认不在进程里，objc_getClass 会返回 NULL；首次使用前显式
+ * dlopen 加载 framework，并调用 NSApplicationLoad() 初始化 AppKit。 */
+
+static int mtuck_appkit_loaded = 0;
+
+static int mtuck_load_appkit(void) {
+  if (mtuck_appkit_loaded) {
+    return 1;
+  }
+  void *handle = dlopen(
+    "/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY);
+  if (handle == NULL) {
+    return 0;
+  }
+  /* NSApplicationLoad 在 AppKit 里，调用它保证类已注册、可以安全发消息。 */
+  void (*load_fn)(void) = (void (*)(void))dlsym(handle, "NSApplicationLoad");
+  if (load_fn != NULL) {
+    load_fn();
+  }
+  mtuck_appkit_loaded = 1;
+  return 1;
+}
 
 static id mtuck_send(id receiver, const char *selector) {
   return ((id(*)(id, SEL))objc_msgSend)(receiver, sel_registerName(selector));
@@ -191,6 +213,9 @@ static id mtuck_send(id receiver, const char *selector) {
 static int mtuck_read_native(mtuck_buffer *out) {
   out->data = NULL;
   out->len = 0;
+  if (!mtuck_load_appkit()) {
+    return MTUCK_RC_NO_BACKEND;
+  }
   Class pasteboard_class = objc_getClass("NSPasteboard");
   if (pasteboard_class == NULL) {
     return MTUCK_RC_NO_BACKEND;
@@ -249,6 +274,9 @@ static int mtuck_read_native(mtuck_buffer *out) {
 }
 
 static int mtuck_write_native(const char *text, int32_t len) {
+  if (!mtuck_load_appkit()) {
+    return MTUCK_RC_NO_BACKEND;
+  }
   Class pasteboard_class = objc_getClass("NSPasteboard");
   if (pasteboard_class == NULL) {
     return MTUCK_RC_NO_BACKEND;
@@ -683,12 +711,13 @@ MOONBIT_FFI_EXPORT moonbit_bytes_t mtuck_clipboard_slot_bytes(moonbit_bytes_t sl
   return payload;
 }
 
-/* 原生后端（不依赖外部命令）的别名：Windows 是 "Windows"，macOS 是 "AppKit"。 */
+/* 原生后端（不依赖外部命令）的别名：Windows 是 "Windows"，macOS 是 "AppKit"。
+ * macOS 上只有真正能加载 AppKit 时才报告，避免探测通过后每次读写都失败。 */
 MOONBIT_FFI_EXPORT moonbit_bytes_t mtuck_clipboard_native_kind(void) {
 #if defined(_WIN32)
   const char *kind = "Windows";
 #elif defined(__APPLE__)
-  const char *kind = "AppKit";
+  const char *kind = mtuck_load_appkit() ? "AppKit" : "";
 #else
   const char *kind = "";
 #endif
