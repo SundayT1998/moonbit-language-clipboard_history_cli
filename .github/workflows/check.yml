@@ -160,27 +160,31 @@ jobs:
             Start-Sleep -Milliseconds 1000
           } finally {
             # 不能 Stop-Process -Force：那会绕过 SIGINT handler 和退出兜底落盘。
-            # 用 Windows 控制台 API 给 watch 所在进程组发真实 Ctrl-C，等它优雅退出。
-            # 单独进程组保证不会把当前 PowerShell 也一起中断。
+            # 用 Windows 控制台 API 给 watch 发真实 Ctrl-C，等它优雅退出。
+            # CTRL_C_EVENT 不能按进程组定向（group 参数会被忽略），只会发给
+            # 当前控制台里的所有进程。所以先让本进程忽略 Ctrl-C，再附着到
+            # watch 的控制台；否则 PowerShell 会收到自己发出的 Ctrl-C，以
+            # STATUS_CONTROL_C_EXIT (0xC000013A) 退出，步骤在验证前就失败。
             Add-Type -TypeDefinition @'
           using System;
           using System.Runtime.InteropServices;
           public static class CtrlCSender {
-            [DllImport("kernel32.dll")] public static extern bool FreeConsole();
-            [DllImport("kernel32.dll")] public static extern bool AttachConsole(int pid);
-            [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint evt, int group);
-            [DllImport("kernel32.dll")] public static extern int GetConsoleProcessList(uint[] list, int count);
+            private delegate bool HandlerRoutine(uint ctrlType);
+            private static readonly HandlerRoutine Ignore = _ => true;
+
+            [DllImport("kernel32.dll")] private static extern bool SetConsoleCtrlHandler(HandlerRoutine handler, bool add);
+            [DllImport("kernel32.dll")] private static extern bool FreeConsole();
+            [DllImport("kernel32.dll")] private static extern bool AttachConsole(int pid);
+            [DllImport("kernel32.dll")] private static extern bool GenerateConsoleCtrlEvent(uint evt, int group);
+
             public static bool Send(int pid) {
+              // 注册在队首并返回 true：Ctrl-C 不会再交给 PowerShell 自己的 handler。
+              if (!SetConsoleCtrlHandler(Ignore, true)) return false;
               FreeConsole();
               if (!AttachConsole(pid)) return false;
-              var list = new uint[64];
-              int n = GetConsoleProcessList(list, list.Length);
-              for (int i = 0; i < n; i++) {
-                if (list[i] == (uint)pid) {
-                  return GenerateConsoleCtrlEvent(0, (int)list[i]); // CTRL_C_EVENT
-                }
-              }
-              return false;
+              bool sent = GenerateConsoleCtrlEvent(0, 0); // CTRL_C_EVENT，当前控制台全部进程
+              FreeConsole();
+              return sent;
             }
           }
           '@
