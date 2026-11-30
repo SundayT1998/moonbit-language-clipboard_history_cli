@@ -47,6 +47,8 @@
 #define MTUCK_RC_WRITE_FAILED 2
 #define MTUCK_RC_NO_BACKEND 3
 #define MTUCK_RC_NO_DISPLAY 4
+/* 剪贴板里没有可记录的文本（图片、超长或二进制内容），不是后端故障。 */
+#define MTUCK_RC_NO_TEXT 5
 
 /* 文本超过这个长度就判定不是“一段可记录的剪贴板文本”，避免把图片、
  * 巨大的转储读进内存再逐帧比对。 */
@@ -93,7 +95,7 @@ static int mtuck_read_native(mtuck_buffer *out) {
   }
   if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) {
     CloseClipboard();
-    return MTUCK_RC_READ_FAILED;
+    return MTUCK_RC_NO_TEXT;
   }
   HANDLE handle = GetClipboardData(CF_UNICODETEXT);
   if (handle == NULL) {
@@ -112,7 +114,7 @@ static int mtuck_read_native(mtuck_buffer *out) {
   if (needed <= 0 || needed > MTUCK_MAX_TEXT) {
     GlobalUnlock(handle);
     CloseClipboard();
-    return MTUCK_RC_READ_FAILED;
+    return MTUCK_RC_NO_TEXT;
   }
   char *buf = (char *)malloc((size_t)needed);
   if (buf == NULL) {
@@ -255,7 +257,8 @@ static int mtuck_read_native(mtuck_buffer *out) {
   mtuck_objc_id pool_class = mtuck_get_class("NSAutoreleasePool");
   mtuck_objc_id pool = pool_class != NULL ? mtuck_send(pool_class, "new") : NULL;
 
-  int rc = MTUCK_RC_READ_FAILED;
+  /* 默认表示“没有可记录的文本”；只有内存分配等真实故障才改成 READ_FAILED。 */
+  int rc = MTUCK_RC_NO_TEXT;
   mtuck_objc_id string_class = mtuck_get_class("NSString");
   /* NSPasteboardTypeString 的实参就是字符串字面量。 */
   mtuck_objc_id type_name =
@@ -291,6 +294,8 @@ static int mtuck_read_native(mtuck_buffer *out) {
             out->data = buf;
             out->len = (int32_t)length;
             rc = MTUCK_RC_OK;
+          } else {
+            rc = MTUCK_RC_READ_FAILED;
           }
         }
       }
@@ -711,7 +716,7 @@ MOONBIT_FFI_EXPORT int32_t mtuck_clipboard_read(moonbit_bytes_t bytes) {
   if (buffer.len > 0 && memchr(buffer.data, '\0', (size_t)buffer.len) != NULL) {
     free(buffer.data);
     *(moonbit_bytes_t *)bytes = moonbit_make_bytes(0, 0);
-    return MTUCK_RC_READ_FAILED;
+    return MTUCK_RC_NO_TEXT;
   }
   *(moonbit_bytes_t *)bytes = mtuck_bytes_or_empty(buffer.data, buffer.len);
   free(buffer.data);

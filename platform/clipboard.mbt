@@ -13,6 +13,8 @@ priv enum ClipRc {
   WriteFailed = 2
   NoBackend = 3
   NoDisplay = 4
+  /// 剪贴板里没有可记录的文本（图片、超长或二进制内容），不是后端故障
+  NoText = 5
 }
 
 ///|
@@ -23,6 +25,7 @@ fn ClipRc::from_int(code : Int32) -> ClipRc {
     2 => WriteFailed
     3 => NoBackend
     4 => NoDisplay
+    5 => NoText
     // C 侧以后加新错误码时当作读写失败，不至于把失败误报成成功
     _ => ReadFailed
   }
@@ -42,13 +45,20 @@ pub fn read_text() -> Result[String?, String] noraise {
       } else {
         Ok(Some(@utf8.decode_lossy(payload[:])))
       }
-    ReadFailed =>
-      Err(
-        "剪贴板里没有可读取的文本（可能存着图片或超长内容）",
-      )
-    WriteFailed => Err("剪贴板读取失败")
-    NoBackend => Err("没有可用的剪贴板后端")
-    NoDisplay => Err("连不上图形服务器，剪贴板不可用")
+    rc => Err(read_error(rc))
+  }
+}
+
+///|
+/// 读取失败的原因：把“没有文本”和“后端故障”分开，避免误导用户。
+fn read_error(rc : ClipRc) -> String {
+  match rc {
+    NoText =>
+      "剪贴板里没有可读取的文本（可能存着图片或超长内容）"
+    ReadFailed | WriteFailed => "剪贴板读取失败"
+    NoBackend => "没有可用的剪贴板后端"
+    NoDisplay => "连不上图形服务器，剪贴板不可用"
+    RcOk => "剪贴板操作失败"
   }
 }
 
@@ -73,7 +83,7 @@ pub fn native_kind() -> String {
 fn clip_error(code : Int32) -> String? {
   match ClipRc::from_int(code) {
     RcOk => None
-    ReadFailed | WriteFailed => Some("剪贴板操作失败")
+    ReadFailed | WriteFailed | NoText => Some("剪贴板操作失败")
     NoBackend => Some("没有可用的剪贴板后端")
     NoDisplay => Some("连不上图形服务器，剪贴板不可用")
   }
