@@ -1,7 +1,11 @@
 ///|
 /// 相对时间：刚刚 / 3 分钟前 / 2 小时前 / 今天 14:03 / 昨天 14:03 /
 /// 3 天前 / 2023-11-15。
-fn format_ago(ms : Int64, now_ms : Int64) -> String {
+fn format_ago(
+  ms : Int64,
+  now_ms : Int64,
+  offset_at~ : (Int64) -> @time.ZoneOffset = local_offset_at,
+) -> String {
   let delta = now_ms - ms
   let seconds = delta / 1000L
   if seconds < 60L {
@@ -11,9 +15,8 @@ fn format_ago(ms : Int64, now_ms : Int64) -> String {
   } else if seconds < 86400L {
     "\{seconds / 3600L} 小时前"
   } else {
-    let zone = local_offset()
-    let now = wall_clock(now_ms, zone)
-    let then = wall_clock(ms, zone)
+    let now = wall_clock(now_ms, offset_at)
+    let then = wall_clock(ms, offset_at)
     // 按本地日历日比较：同一天 → 今天，早一天 → 昨天
     let days = floor_div(then.to_unix_second(), 86400L) -
       floor_div(now.to_unix_second(), 86400L)
@@ -30,14 +33,14 @@ fn format_ago(ms : Int64, now_ms : Int64) -> String {
 }
 
 ///|
-/// 本地时区偏移，形如 `+08:00`；拿不到时区信息就用 UTC，宁可时间差几个小时，
-/// 也不能让 `list` 直接崩。
-fn local_offset() -> @time.ZoneOffset {
+/// 某个 Unix 秒对应的本地时区偏移；夏令时地区一年里的偏移并不固定，
+/// 不能拿 1970 年的偏移套所有历史条目。拿不到时区信息就用 UTC。
+fn local_offset_at(seconds : Int64) -> @time.ZoneOffset {
   let zone = @time.local_zone() catch { _ => return @time.utc_offset }
-  let probe = @time.ZonedDateTime::from_unix_second(0L, zone~) catch {
+  let local = @time.ZonedDateTime::from_unix_second(seconds, zone~) catch {
     _ => return @time.utc_offset
   }
-  probe.offset()
+  local.offset()
 }
 
 ///|
@@ -46,35 +49,21 @@ fn local_offset() -> @time.ZoneOffset {
 ///
 /// 先在 UTC 下算出“墙上时间区号”，再把它当成 UTC 偏移重新解释一遍：以后从
 /// 这个值上取日期、时分都是本地语义，不用再关心时区。
-fn wall_clock(ms : Int64, offset : @time.ZoneOffset) -> @time.ZonedDateTime {
-  let seconds = if ms < 0L && ms % 1000L != 0L {
-    ms / 1000L - 1L
-  } else {
-    ms / 1000L
-  }
-  let shifted = seconds + offset_seconds(offset)
+fn wall_clock(
+  ms : Int64,
+  offset_at : (Int64) -> @time.ZoneOffset,
+) -> @time.ZonedDateTime {
+  let seconds = floor_div(ms, 1000L)
+  let shifted = seconds + offset_seconds(offset_at(seconds))
   @time.ZonedDateTime::from_unix_second(shifted, zone=@time.utc_zone) catch {
     e => abort("无法构造时间: \{e}")
   }
 }
 
 ///|
-/// `+08:00` / `-05:30` → 秒数。
+/// 时区偏移 → 秒数。
 fn offset_seconds(offset : @time.ZoneOffset) -> Int64 {
-  let s = offset.to_string()
-  let chars = s.to_array()
-  if chars.length() < 6 {
-    return 0L
-  }
-  let sign = if chars[0] == '-' { -1L } else { 1L }
-  let hours = digit(chars[1]) * 10L + digit(chars[2])
-  let minutes = digit(chars[4]) * 10L + digit(chars[5])
-  sign * (hours * 3600L + minutes * 60L)
-}
-
-///|
-fn digit(c : Char) -> Int64 {
-  (c.to_int() - '0'.to_int()).to_int64()
+  offset.seconds().to_int64()
 }
 
 ///|
@@ -118,6 +107,29 @@ test "format_ago 的分段" {
   assert_eq(format_ago(1_000L, 1_000L + 59_000L), "刚刚")
   assert_eq(format_ago(1_000L, 1_000L + 3L * 60_000L), "3 分钟前")
   assert_eq(format_ago(1_000L, 1_000L + 2L * 3_600_000L), "2 小时前")
+}
+
+///|
+test "format_ago 按每条时间戳自身的偏移显示（夏令时）" {
+  let winter = @time.ZoneOffset::from_seconds(-5 * 3600) catch {
+    _ => abort("x")
+  }
+  let summer = @time.ZoneOffset::from_seconds(-4 * 3600) catch {
+    _ => abort("x")
+  }
+  let switch = 1_700_000_000L
+  let offset_at = fn(sec : Int64) -> @time.ZoneOffset {
+    if sec < switch {
+      winter
+    } else {
+      summer
+    }
+  }
+  // then 用冬令时偏移，now 用夏令时偏移；固定用 1970 年偏移会显示 21:13
+  assert_eq(
+    format_ago(1_699_996_400_000L, 1_700_100_000_000L, offset_at~),
+    "昨天 16:13",
+  )
 }
 
 ///|
