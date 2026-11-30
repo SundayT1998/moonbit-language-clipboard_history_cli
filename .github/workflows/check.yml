@@ -162,9 +162,14 @@ jobs:
             # 不能 Stop-Process -Force：那会绕过 SIGINT handler 和退出兜底落盘。
             # 用 Windows 控制台 API 给 watch 发真实 Ctrl-C，等它优雅退出。
             # CTRL_C_EVENT 不能按进程组定向（group 参数会被忽略），只会发给
-            # 当前控制台里的所有进程。所以先让本进程忽略 Ctrl-C，再附着到
-            # watch 的控制台；否则 PowerShell 会收到自己发出的 Ctrl-C，以
+            # 当前控制台里的所有进程。watch 由 Start-Process 启动，默认继承
+            # PowerShell 的控制台，所以直接向当前控制台发即可；先让本进程
+            # 忽略 Ctrl-C，否则 PowerShell 会收到自己发出的 Ctrl-C，以
             # STATUS_CONTROL_C_EXIT (0xC000013A) 退出，步骤在验证前就失败。
+            #
+            # 不要 FreeConsole/AttachConsole：detach 之后 PowerShell 自己
+            # 没有控制台了，后续启动的子进程会拿到无效的控制台句柄（0x6），
+            # list --json 会以 ResourceUnavailable 失败。
             Add-Type -TypeDefinition @'
           using System;
           using System.Runtime.InteropServices;
@@ -173,22 +178,16 @@ jobs:
             private static readonly HandlerRoutine Ignore = _ => true;
 
             [DllImport("kernel32.dll")] private static extern bool SetConsoleCtrlHandler(HandlerRoutine handler, bool add);
-            [DllImport("kernel32.dll")] private static extern bool FreeConsole();
-            [DllImport("kernel32.dll")] private static extern bool AttachConsole(int pid);
             [DllImport("kernel32.dll")] private static extern bool GenerateConsoleCtrlEvent(uint evt, int group);
 
-            public static bool Send(int pid) {
+            public static bool Send() {
               // 注册在队首并返回 true：Ctrl-C 不会再交给 PowerShell 自己的 handler。
               if (!SetConsoleCtrlHandler(Ignore, true)) return false;
-              FreeConsole();
-              if (!AttachConsole(pid)) return false;
-              bool sent = GenerateConsoleCtrlEvent(0, 0); // CTRL_C_EVENT，当前控制台全部进程
-              FreeConsole();
-              return sent;
+              return GenerateConsoleCtrlEvent(0, 0); // CTRL_C_EVENT，当前控制台全部进程
             }
           }
           '@
-          if (-not [CtrlCSender]::Send($watch.Id)) {
+          if (-not [CtrlCSender]::Send()) {
             Stop-Process -Id $watch.Id -Force
             throw "failed to send Ctrl-C to watch process $($watch.Id)"
           }
