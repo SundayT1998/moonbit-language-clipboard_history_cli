@@ -82,10 +82,6 @@ async fn save_at(history : @history.History, path : String) -> Bool {
 }
 
 ///|
-/// 把历史写进给定的 `path`（目录 `dir` 会被创建并收紧到 0700）。
-///
-/// 路径显式传进来而不是内部读环境变量，测试才能在不改进程环境的前提下
-/// 把文件写进临时目录。成功返回 `true`。
 /// 创建并收紧历史目录；已存在的目录也再收一次权限，修掉老版本遗留的 0755。
 async fn ensure_dir(
   dir : String,
@@ -128,6 +124,11 @@ async fn open_history_lock(
 }
 
 ///|
+/// 把历史写进给定的 `path`（目录 `dir` 会被创建并收紧到 0700）。
+///
+/// 路径显式传进来而不是内部读环境变量，测试才能在不改进程环境的前提下
+/// 把文件写进临时目录。成功返回 `true`。
+///
 /// 写盘入口：先拿跨进程独占锁，避免多个进程抢同一个 `.tmp` 互相覆盖。
 async fn save_to(
   history : @history.History,
