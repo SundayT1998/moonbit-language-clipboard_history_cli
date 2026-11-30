@@ -108,10 +108,14 @@ pub fn decode(data : String) -> History {
     start = 1
   }
   for line in lines[start:] {
-    if line.trim().is_empty() {
-      continue
+    // CRLF 文本按 '\n' 切行后每行末尾会留一个 '\r'：统一去掉，
+    // 否则 Windows 编辑器保存的历史每条记录尾端都会多一个不可见字符。
+    let clean : StringView = if line.has_suffix("\r") {
+      line[:line.length() - 1]
+    } else {
+      line
     }
-    let cols = line.split("\t").collect()
+    let cols = clean.split("\t").collect()
     if cols.length() < 6 {
       continue
     }

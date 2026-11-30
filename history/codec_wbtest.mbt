@@ -150,3 +150,10 @@ test "unescape 遇到未知转义与结尾反斜杠保持原样" {
   let h = decode("1\t1\t0\ttext\t0\ta\\qb\\\n")
   assert_eq(h.get(0).unwrap().text, "a\\qb\\")
 }
+
+///|
+test "decode 吃掉 CRLF 行尾的 CR" {
+  let h = decode("mtuck-history\t1\r\n1700000000000\t1\t0\ttext\t0\thello\r\n")
+  assert_eq(h.len(), 1)
+  assert_eq(h.get(0).unwrap().text, "hello")
+}
