@@ -179,24 +179,25 @@ jobs:
               'if (-not $sent) { exit 4 }'
             )
             Set-Content -Path $helper -Value $helperLines -Encoding UTF8
-          try {
-            & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $helper -WatchPid $watch.Id
-            if ($LASTEXITCODE -ne 0) {
-              Stop-Process -Id $watch.Id -Force
-              throw "failed to send Ctrl-C to watch process $($watch.Id)"
-            }
             try {
-              Wait-Process -Id $watch.Id -Timeout 15 -ErrorAction Stop
-            } catch {
-              Stop-Process -Id $watch.Id -Force -ErrorAction SilentlyContinue
-              throw "watch did not exit after Ctrl-C; graceful shutdown / fallback save is broken"
+              & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $helper -WatchPid $watch.Id
+              if ($LASTEXITCODE -ne 0) {
+                Stop-Process -Id $watch.Id -Force
+                throw "failed to send Ctrl-C to watch process $($watch.Id)"
+              }
+              try {
+                Wait-Process -Id $watch.Id -Timeout 15 -ErrorAction Stop
+              } catch {
+                Stop-Process -Id $watch.Id -Force -ErrorAction SilentlyContinue
+                throw "watch did not exit after Ctrl-C; graceful shutdown / fallback save is broken"
+              }
+              # 确认进程是收到 SIGINT 后自己退出的，而不是被强杀
+              if (-not $watch.HasExited -or $watch.ExitCode -ne 0) {
+                throw "watch exited unexpectedly after Ctrl-C (exit=$($watch.ExitCode))"
+              }
+            } finally {
+              Remove-Item $helper -Force -ErrorAction SilentlyContinue
             }
-            # 确认进程是收到 SIGINT 后自己退出的，而不是被强杀
-            if (-not $watch.HasExited -or $watch.ExitCode -ne 0) {
-              throw "watch exited unexpectedly after Ctrl-C (exit=$($watch.ExitCode))"
-            }
-          } finally {
-            Remove-Item $helper -Force -ErrorAction SilentlyContinue
           }
           $list = & $bin list --json | Out-String
           if ($list -notlike "*$value*") { throw "watch did not record the new clipboard value: $list" }
