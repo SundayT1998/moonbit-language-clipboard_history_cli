@@ -52,6 +52,18 @@ test "classify: 带账号的 dsn 算密钥" {
 }
 
 ///|
+test "classify: 句中的带凭据连接串也算密钥" {
+  assert_true(classify("see https://user:pass@host/db").is_secret)
+  assert_true(classify("connect\tpostgres://admin:secret@db/prod").is_secret)
+  assert_true(
+    classify("(mongodb+srv://admin:hunter2@cluster0.mongodb.net)").is_secret,
+  )
+  // 无凭据的 URL / DSN 不误伤
+  assert_false(classify("see https://example.com/docs").is_secret)
+  assert_false(classify("use postgres://host/db").is_secret)
+}
+
+///|
 test "classify: 多行文本与非敏感多行" {
   assert_false(classify("line1\nline2\nline3").is_secret)
   assert_true(classify("line1\ntoken=abcd").is_secret)

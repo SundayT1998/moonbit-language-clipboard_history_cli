@@ -444,6 +444,31 @@ fn has_colon_secret(s : String) -> Bool {
 
 ///|
 /// 单行分类：URL / JWT / 私钥 / 密钥赋值等结构判定。
+///
+/// 按空白切词。带凭据的连接串可能出现在句中，不能只看第一个空格前的词。
+fn split_words(line : String) -> Array[String] {
+  let out = []
+  let mut current = StringBuilder()
+  for c in line {
+    if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+      let word = current.to_string()
+      if !word.is_empty() {
+        out.push(word)
+        current = StringBuilder()
+      }
+    } else {
+      current.write_char(c)
+    }
+  }
+  let last = current.to_string()
+  if !last.is_empty() {
+    out.push(last)
+  }
+  out
+}
+
+///|
+/// 单行分类：URL / JWT / 私钥 / 密钥赋值等结构判定。
 fn classify_line(line : String) -> Kind {
   if contains_any_ci(line, ["-----begin", "private key"]) {
     return secret_kind
@@ -459,16 +484,19 @@ fn classify_line(line : String) -> Kind {
   if has_auth_header(line) {
     return secret_kind
   }
+  // `scheme://user:pass@host` 可能出现在句中，不只行首；逐个词检查
+  for word in split_words(line) {
+    let word_scheme = scheme_of_token(word)
+    if word_scheme != "" && word.contains("://") && has_userinfo(word) {
+      return secret_kind
+    }
+  }
   let first = match line.split(" ").next() {
     Some(w) => w
     None => line
   }
   let scheme = scheme_of_token(first)
   if scheme != "" {
-    // `scheme://user:pass@host` 的连接串算密钥，纯 URL（`mailto:` 等）不算
-    if first.contains("://") && has_userinfo(first) {
-      return secret_kind
-    }
     let plain : Array[String] = ["http", "https", "ftp", "file", "mailto"]
     if plain.contains(scheme) {
       return { label: "url", is_secret: false, }
