@@ -146,6 +146,21 @@ async test "save_to/load_from 往返，固定与密钥标记都保留" {
 }
 
 ///|
+async test "save_to 使用独立锁文件，释放后仍能重复写入" {
+  path_roundtrip(async fn(path) {
+    let h = @history.History::new()
+    h.push("first", 1L) |> ignore
+    let dir = path[:path.rev_find("/").unwrap()].to_owned()
+    assert_true(save_to(h, path, dir))
+    assert_true(@fs.exists("\{path}.lock") catch { _ => false })
+    // 同一进程重复拿锁不应阻塞；锁释放后还能继续覆盖写
+    h.push("second", 2L) |> ignore
+    assert_true(save_to(h, path, dir))
+    assert_eq(load_expect(path).get(0).unwrap().text, "second")
+  })
+}
+
+///|
 async test "save_to 覆盖旧文件而不是追加" {
   path_roundtrip(async fn(path) {
     let dir = path[:path.rev_find("/").unwrap()].to_owned()
