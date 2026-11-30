@@ -25,12 +25,24 @@ fn selected(history : @history.History, args : Args, text : String) -> Bool {
 }
 
 ///|
+/// 测试里读取历史：失败直接 abort，让测试代码保持简洁。
+async fn load_expect(path : String) -> @history.History {
+  match load_from(path) {
+    Ok(h) => h
+    Err(msg) => abort("读取历史失败：\{msg}")
+  }
+}
+
+///|
 /// 读-改-写：以给定路径为准（测试用临时目录，线上用默认路径）。
 async fn with_history_at(
   path : String,
   action : async (@history.History) -> Unit,
 ) -> Unit {
-  let history = load_from(path)
+  let history = match load_from(path) {
+    Ok(h) => h
+    Err(msg) => abort(msg)
+  }
   action(history)
   let dir = path[:path.rev_find("/").unwrap_or(0)].to_owned()
   assert_true(save_to(history, path, dir))

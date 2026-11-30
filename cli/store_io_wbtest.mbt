@@ -97,7 +97,7 @@ async fn path_roundtrip(f : async (String) -> Unit) -> Unit {
 ///|
 async test "load_from 在文件不存在时返回空历史" {
   path_roundtrip(async fn(path) {
-    let h = load_from(path)
+    let h = load_expect(path)
     assert_true(h.is_empty())
   })
 }
@@ -111,7 +111,7 @@ async test "save_to/load_from 往返，固定与密钥标记都保留" {
     h.toggle_pin(1)
     let dir = path[:path.rev_find("/").unwrap()].to_owned()
     assert_true(save_to(h, path, dir))
-    let back = load_from(path)
+    let back = load_expect(path)
     assert_eq(back.len(), 2)
     assert_eq(back.get(0).unwrap().text, "password=xyz")
     assert_true(back.get(0).unwrap().is_secret)
@@ -136,7 +136,7 @@ async test "save_to 覆盖旧文件而不是追加" {
     let fresh = @history.History::new()
     fresh.push("new", 2L) |> ignore
     assert_true(save_to(fresh, path, dir))
-    let back = load_from(path)
+    let back = load_expect(path)
     assert_eq(back.len(), 1)
     assert_eq(back.get(0).unwrap().text, "new")
   })
@@ -174,9 +174,22 @@ async test "load_from 跳过坏行，不会崩" {
     let dir = path[:path.rev_find("/").unwrap()].to_owned()
     @fs.mkdir(dir, recursive=true)
     @fs.write_text(path, "garbage\n1\t1\t0\ttext\t0\tgood\n")
-    let back = load_from(path)
+    let back = load_expect(path)
     assert_eq(back.len(), 1)
     assert_eq(back.get(0).unwrap().text, "good")
+  })
+}
+
+///|
+async test "load_from 读失败返回 Err，不再静默降级成空历史" {
+  path_roundtrip(async fn(path) {
+    let dir = path[:path.rev_find("/").unwrap()].to_owned()
+    @fs.mkdir(dir, recursive=true)
+    @fs.mkdir(path) // 路径上是目录，exists 成功但 read 失败
+    match load_from(path) {
+      Err(_) => ()
+      Ok(_) => abort("load_from 应当返回 Err")
+    }
   })
 }
 

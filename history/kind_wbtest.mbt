@@ -24,6 +24,12 @@ test "classify: jwt 与私钥算密钥" {
       "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----",
     ).is_secret,
   )
+  // 多行里带行首空白的 JWT / 赋值也要命中
+  assert_true(
+    classify("note\n  eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig").is_secret,
+  )
+  assert_true(classify("note\n  https://example.com\nmore").label == "text")
+  assert_true(classify("note\n\tapi_key=abc").is_secret)
 }
 
 ///|

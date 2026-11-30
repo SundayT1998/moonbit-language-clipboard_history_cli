@@ -22,6 +22,8 @@ GitHub Actions 按 `ubuntu-latest` / `macos-latest` / `windows-latest` 矩阵跑
 准备 `cl.exe`，并在真剪贴板上做 `Set-Clipboard` / `Get-Clipboard` 冒烟）；
 Linux 用 Xvfb + `xclip` 跑 X11 冒烟，另有独立 job 用 `weston --backend=headless-backend.so`
 + `wl-clipboard` 跑 Wayland 冒烟；macOS 用 `osascript`。
+CNB 的 `moon-check` 目前只在 Linux Docker 里跑编译 / 检查 / 测试 / release 构建；
+跨平台矩阵与真剪贴板冒烟由 GitHub Actions 负责。
 首次 clone 记得先跑 `moon update`，否则依赖解析会失败（本机 registry 缓存为空时尤其如此）。
 
 发布走 [`.github/workflows/release.yml`](../.github/workflows/release.yml)：
@@ -79,7 +81,8 @@ Go 生态里常见 `cmd/<程序>/main.go` 只有十几行、真正的命令都�
 ## 测试策略
 
 `history` 与 `watch` 都是纯逻辑，用假读取器与构造数据覆盖；
-平台相关的原生一栏只有编译期的保证。
+平台相关的原生变更计数与剪贴板 FFI 由 GitHub Actions 的四平台真剪贴板冒烟覆盖，
+不在 `moon test` 里跑。
 `cli` 的测试按文件对应：夹具放 `test_fixtures_wbtest.mbt`，
 跨文件共用的历史样本统一从那里取；`entry_wbtest.mbt` 覆盖
 `run_inner` 的整条链路（解析 → 分发 → 退出码）。

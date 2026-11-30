@@ -110,6 +110,7 @@ async fn save_to(
     @history.encode(history),
     permission=0o600,
     create_mode=CreateOrTruncate,
+    sync=Full,
   ) catch {
     e => {
       eprintln("mtuck: 写历史失败: \{e}")
@@ -150,13 +151,10 @@ async fn read_from(path : String) -> Result[@history.History, String] {
 }
 
 ///|
-/// 只读命令用：文件不存在或读不出来都当成空历史。
-/// 会写盘的路径必须走 `read_from`，避免“读失败 → 空历史 → 覆盖原文件”。
-async fn load_from(path : String) -> @history.History {
-  match read_from(path) {
-    Ok(history) => history
-    Err(_) => @history.History::new()
-  }
+/// 只读命令用：文件不存在返回空历史；**读失败返回 Err**，绝不当成空历史。
+/// 脚本会据此把退出码置为 1，而不是把历史文件不可读误判成“没有历史”。
+async fn load_from(path : String) -> Result[@history.History, String] {
+  read_from(path)
 }
 
 ///|

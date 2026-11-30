@@ -4,7 +4,7 @@ async test "with_history_at: 读-改-写三步" {
     with_history_at(path, fn(h) {
       h.push("newest", 1_700_000_400_000L) |> ignore
     })
-    let back = load_from(path)
+    let back = load_expect(path)
     assert_eq(back.len(), 5)
     assert_eq(back.get(0).unwrap().text, "newest")
     // 再改一次，确认是读-改-写而不是覆盖
@@ -14,7 +14,7 @@ async test "with_history_at: 读-改-写三步" {
         None => ()
       }
     })
-    let back2 = load_from(path)
+    let back2 = load_expect(path)
     assert_eq(back2.len(), 5)
     assert_false(back2.get(4).unwrap().pinned)
   })
@@ -31,7 +31,7 @@ async test "删除多条：降序删除不会错位" {
         h.remove_at(idx)
       }
     })
-    let back = load_from(path)
+    let back = load_expect(path)
     assert_eq(back.len(), 2)
     // 原顺序是 [pinned note, password=hunter2, git status, URL]，
     // 删掉 #0 和 #2 之后剩 #1 和 #3
@@ -44,18 +44,18 @@ async test "删除多条：降序删除不会错位" {
 async test "clear: 默认保留固定条目，-f 全清" {
   with_tmp_history(async fn(path) {
     with_history_at(path, fn(h) { h.clear(keep_pinned=true) })
-    let back = load_from(path)
+    let back = load_expect(path)
     assert_eq(back.len(), 1)
     assert_true(back.get(0).unwrap().pinned)
     with_history_at(path, fn(h) { h.clear(keep_pinned=false) })
-    assert_true(load_from(path).is_empty())
+    assert_true(load_expect(path).is_empty())
   })
 }
 
 ///|
 async test "保存再读取后分类信息还在，密钥仍被打码" {
   with_tmp_history(async fn(path) {
-    let back = load_from(path)
+    let back = load_expect(path)
     back.reclassify()
     let secret = back.search("password=hunter2").get(0).unwrap()
     let e = back.get(secret).unwrap()
@@ -80,7 +80,7 @@ async test "rm 重复编号只删一条；越界时不写盘" {
   with_tmp_history(async fn(path) {
     let twice = { ..default_args("rm"), positional: ["0", "0"], }
     assert_eq(command_remove(twice, path~), 0)
-    assert_eq(load_from(path).len(), 3)
+    assert_eq(load_expect(path).len(), 3)
 
     let before = @fs.read_text(path)
     let missing = { ..default_args("rm"), positional: ["0", "9"], }
@@ -111,6 +111,24 @@ async test "command_show: 编号越界返回退出码 2，与 pin / rm 一致" {
     assert_eq(command_show(args, path~), 0)
     let missing = { ..default_args("show"), positional: ["5"], }
     assert_eq(command_show(missing, path~), 2)
+  })
+}
+
+///|
+/// 只读命令遇到不可读的历史文件也必须报错，不能输出空结果并返回 0。
+async test "show / copy: 读历史失败返回 1" {
+  path_roundtrip(async fn(path) {
+    let dir = path[:path.rev_find("/").unwrap()].to_owned()
+    @fs.mkdir(dir, recursive=true)
+    @fs.mkdir(path)
+    let show_args = { ..default_args("show"), positional: ["0"], }
+    assert_eq(command_show(show_args, path~), 1)
+    let copy_args = { ..default_args("copy"), positional: ["0"], }
+    // copy 先解析下标再读历史；注入的 write 回调不该被调用
+    assert_eq(
+      command_copy(copy_args, path~, write=fn(_) { abort("不应写剪贴板") }),
+      1,
+    )
   })
 }
 

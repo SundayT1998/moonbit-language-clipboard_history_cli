@@ -8,9 +8,25 @@ async test "run_inner: help 与 version 返回 0" {
 }
 
 ///|
-test "version_text 与 moon.mod 版本一致" {
-  // 守卫版本回归：改 moon.mod 时必须同步这里的常量
-  assert_eq(version_text(), "mtuck 0.1.3")
+/// `moon.mod` 是版本的唯一来源；CLI 常量必须与之同步。
+/// 测试直接从 `moon.mod` 读版本号，避免把版本号再写死一遍。
+async test "version_text 与 moon.mod 版本一致" {
+  let raw = @fs.read_text("moon.mod") catch { e => abort(e.to_string()) }
+  let mut found = ""
+  for line in raw.split("\n") {
+    if line.to_owned().has_prefix("version = \"") {
+      let rest = line["version = \"".length():].to_owned()
+      match rest.find("\"") {
+        Some(end) => {
+          found = rest[:end].to_owned()
+          break
+        }
+        None => ()
+      }
+    }
+  }
+  assert_false(found.is_empty())
+  assert_eq(version_text(), "mtuck \{found}")
 }
 
 ///|

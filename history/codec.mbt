@@ -91,12 +91,20 @@ fn parse_int(s : StringView) -> Int32? {
 }
 
 ///|
+/// 合法的类型标签集合。磁盘上的历史是外部输入：标签会被 `list --json` 原样
+/// 拼进 JSON、`stats` 用它做 Map 的键，必须先过一遍白名单，坏行按损坏跳过。
+fn is_known_kind(label : String) -> Bool {
+  ["text", "url", "dsn", "jwt", "secret", "empty"].contains(label)
+}
+
+///|
 /// 解码历史。无法解析的行直接跳过，保证老版本数据不会把工具搞死。
 pub fn decode(data : String) -> History {
   let history = History::new()
   let lines = data.split("\n").collect()
   let mut start = 0
-  if !lines.is_empty() && lines[0].to_owned().has_prefix(FORMAT_HEADER) {
+  // 表头必须整行相等；`mtuck-history\t1junk` 之类的畸形表头按坏数据处理。
+  if !lines.is_empty() && lines[0].to_owned() == FORMAT_HEADER {
     start = 1
   }
   for line in lines[start:] {
@@ -119,8 +127,11 @@ pub fn decode(data : String) -> History {
     if cols[4] != "0" && cols[4] != "1" {
       continue
     }
-    // 类型标签不能为空；空标签意味着数据损坏，重判前无法可靠展示。
-    if cols[3].to_owned().is_empty() {
+    // 类型标签必须属于已知集合；未知标签意味着数据损坏，重判前无法可靠展示。
+    // 标签经转义写入，先反转义再校验；`text` 等固定集合之外的标签直接跳过。
+    if ts.unwrap() < 0 ||
+      hits.unwrap() < 0 ||
+      !is_known_kind(unescape_field(cols[3].to_owned())) {
       continue
     }
     // 文本里可能有 TAB，所以只切前五列，后面的全部拼回文本

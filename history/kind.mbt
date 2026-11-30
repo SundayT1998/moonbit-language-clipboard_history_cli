@@ -468,7 +468,9 @@ pub fn classify(text : String) -> Kind {
     return secret_kind
   }
   for line in trimmed.split("\n") {
-    let kind = classify_line(line.to_owned())
+    // 逐行再 trim：整段 trim 只去掉首尾空白，行首缩进会让 JWT / 赋值
+    // 的前缀匹配落空（`note\n  eyJ…` 之前会被判成 text）。
+    let kind = classify_line(line.trim().to_owned())
     if kind.is_secret {
       // 保留命中行的原始类型（`jwt` / `secret` / ...），让多行 JWT 与单行
       // JWT 在 list/stats 的统计口径一致；私钥块已在上面统一为 secret。

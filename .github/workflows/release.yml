@@ -1,12 +1,12 @@
 name: Release
 
-# 手动触发：Actions 页选择 Release → Run workflow，填写 tag（例如 v0.1.3）。
+# 手动触发：Actions 页选择 Release → Run workflow，填写 tag（例如 v0.1.4）。
 # 推送 v* tag 也会自动触发同一套构建。
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布的 tag（例如 v0.1.3）；仓库中必须已存在'
+        description: '要发布的 tag（例如 v0.1.4）；仓库中必须已存在'
         required: true
         type: string
       draft:

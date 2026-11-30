@@ -40,6 +40,17 @@ test "list --json: redacted 只对密钥生效，-f 输出原文" {
 }
 
 ///|
+async test "command_list: 历史文件读失败返回 1，不当成空历史" {
+  path_roundtrip(async fn(path) {
+    let dir = path[:path.rev_find("/").unwrap()].to_owned()
+    @fs.mkdir(dir, recursive=true)
+    @fs.mkdir(path) // 目录挡在文件路径上，读失败
+    assert_eq(list_at(path, default_args("list")), 1)
+    assert_eq(list_at(path, { ..default_args("list"), json: true, }), 1)
+  })
+}
+
+///|
 async test "command_list: 没有匹配仍返回 0，空历史也一样" {
   with_tmp_history(async fn(path) {
     let args = { ..default_args("list"), query: Some("nope"), }

@@ -44,7 +44,9 @@ fn json_entries(
         }
         first = false
         out.write_string("{\"index\":\{idx},\"ts\":\{e.ts},\"hits\":\{e.hits}")
-        out.write_string(",\"pinned\":\{e.pinned},\"kind\":\"\{e.kind_label}\"")
+        out.write_string(
+          ",\"pinned\":\{e.pinned},\"kind\":\"\{json_escape(e.kind_label)}\"",
+        )
         out.write_string(",\"secret\":\{e.is_secret}")
         // 与列表视图一致：密钥默认打码，`-f` 才输出原文
         let text = if e.is_secret && !full {
@@ -93,4 +95,27 @@ test "json_escape 控制字符" {
   assert_eq(esc("a\u{0f}"), "a" + "\\u000f")
   assert_eq(esc("b\u{1f}c"), "b" + "\\u001f" + "c")
   assert_eq(esc("q\"\\\n\r\t"), "q" + "\\\"" + "\\\\" + "\\n" + "\\r" + "\\t")
+}
+
+///|
+/// `kind` 来自磁盘文件，已经过 decode 白名单校验；这里仍对输出做 escape，
+/// 保证即使有人绕过 decode 直接构造带引号的 Entry，JSON 也不会被注入破坏。
+test "json_entries 对 kind 做转义，输出是合法 JSON" {
+  let history = @history.History::new()
+  history.entries.push({
+    text: "hello",
+    ts: 1L,
+    hits: 1,
+    pinned: false,
+    kind_label: "te\"xt",
+    is_secret: false,
+  })
+  let output = json_entries(history, [0], full=false)
+  assert_true(output.contains("\"te\\\"xt\""))
+  // 用核心库 JSON parser 验证整段能被解析
+  let parsed = @json.parse(output) catch { e => abort(e.to_string()) }
+  match parsed {
+    @json.Array(_) => ()
+    _ => abort("list --json 输出不是 JSON 数组")
+  }
 }

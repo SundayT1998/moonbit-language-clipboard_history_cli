@@ -7,7 +7,13 @@ async fn command_show(args : Args, path~ : String = history_path()) -> Int32 {
       2
     }
     Ok(list) => {
-      let history = load_from(path)
+      let history = match load_from(path) {
+        Ok(h) => h
+        Err(msg) => {
+          eprintln("mtuck: 读取历史失败：\{msg}")
+          return 1
+        }
+      }
       let mut missing = false
       for idx in list {
         match history.get(idx) {

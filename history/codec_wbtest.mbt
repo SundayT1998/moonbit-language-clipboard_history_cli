@@ -64,6 +64,33 @@ test "decode 跳过非法布尔值与空类型标签" {
 }
 
 ///|
+test "decode 要求表头整行相等" {
+  // 畸形表头（带后缀）不能被当成合法头；它作为坏数据行被跳过后，
+  // 后续合法条目仍应正常解析
+  let with_bad_header = decode("mtuck-history\t1junk\n5\t1\t0\ttext\t0\tok\n")
+  assert_eq(with_bad_header.len(), 1)
+  assert_eq(with_bad_header.get(0).unwrap().text, "ok")
+  // 只有畸形头、没有数据行时结果为空
+  assert_eq(decode("mtuck-history\t1junk\n").len(), 0)
+  let good = decode("mtuck-history\t1\n5\t1\t0\ttext\t0\tok\n")
+  assert_eq(good.len(), 1)
+}
+
+///|
+test "decode 跳过未知类型标签、负时间戳和负 hits" {
+  let data = "mtuck-history\t1\n5\t1\t0\ttext\"evil\t0\tbad-kind\n-1\t1\t0\ttext\t0\tneg-ts\n5\t-1\t0\ttext\t0\tneg-hits\n5\t1\t0\ttext\t0\tgood\n"
+  let h = decode(data)
+  assert_eq(h.len(), 1)
+  assert_eq(h.get(0).unwrap().text, "good")
+}
+
+///|
+test "decode 接受全部已知类型标签" {
+  let data = "mtuck-history\t1\n1\t1\t0\ttext\t0\ta\n2\t1\t0\turl\t0\tb\n3\t1\t0\tdsn\t0\tc\n4\t1\t0\tjwt\t1\td\n5\t1\t0\tsecret\t1\te\n6\t1\t0\tempty\t0\tf\n"
+  assert_eq(decode(data).len(), 6)
+}
+
+///|
 test "decode 空数据与只有表头" {
   assert_eq(decode("").len(), 0)
   assert_eq(decode("mtuck-history\t1\n").len(), 0)

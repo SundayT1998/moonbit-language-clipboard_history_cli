@@ -35,7 +35,13 @@ fn compute_stats(history : @history.History) -> Stats {
 
 ///|
 async fn command_stats(args : Args, path~ : String = history_path()) -> Int32 {
-  let history = load_from(path)
+  let history = match load_from(path) {
+    Ok(h) => h
+    Err(msg) => {
+      eprintln("mtuck: 读取历史失败：\{msg}")
+      return 1
+    }
+  }
   let stats = compute_stats(history)
   if args.json {
     println(json_stats(stats, path))

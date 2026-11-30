@@ -29,7 +29,13 @@ async fn command_copy(
       2
     }
     Ok(list) => {
-      let history = load_from(path)
+      let history = match load_from(path) {
+        Ok(h) => h
+        Err(msg) => {
+          eprintln("mtuck: 读取历史失败：\{msg}")
+          return 1
+        }
+      }
       match list {
         [idx] =>
           match history.get(idx) {

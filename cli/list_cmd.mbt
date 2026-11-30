@@ -86,7 +86,13 @@ async fn command_list(
   path~ : String = history_path(),
   now~ : Int64 = now_ms(),
 ) -> Int32 {
-  let history = load_from(path)
+  let history = match load_from(path) {
+    Ok(h) => h
+    Err(msg) => {
+      eprintln("mtuck: 读取历史失败：\{msg}")
+      return 1
+    }
+  }
   let (indexes, matched_count) = select_with_count(history, args)
   if args.json {
     println(json_entries(history, indexes, full=args.full))
