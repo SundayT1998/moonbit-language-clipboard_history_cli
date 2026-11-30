@@ -167,17 +167,18 @@ jobs:
             # helper 自己用 SetConsoleCtrlHandler(NULL, TRUE) 忽略 Ctrl-C，避免被
             # 自己发出的信号中断（STATUS_CONTROL_C_EXIT 0xC000013A）。
             $helper = Join-Path $env:TEMP ('mtuck-ctrlc-' + [guid]::NewGuid().ToString('N') + '.ps1')
-            @'
-          param([int]$WatchPid)
-          $ErrorActionPreference = 'Stop'
-          Add-Type -Namespace Mtuck -Name Ctrl -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add); [DllImport("kernel32.dll")] public static extern bool FreeConsole(); [DllImport("kernel32.dll")] public static extern bool AttachConsole(int pid); [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint evt, int group);'
-          if (-not [Mtuck.Ctrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)) { exit 1 }
-          if (-not [Mtuck.Ctrl]::FreeConsole()) { exit 2 }
-          if (-not [Mtuck.Ctrl]::AttachConsole($WatchPid)) { exit 3 }
-          $sent = [Mtuck.Ctrl]::GenerateConsoleCtrlEvent(0, 0) # CTRL_C_EVENT
-          [Mtuck.Ctrl]::FreeConsole() | Out-Null
-          if (-not $sent) { exit 4 }
-          '@ | Set-Content -Path $helper -Encoding UTF8
+            $helperLines = @(
+              'param([int]$WatchPid)',
+              '$ErrorActionPreference = ''Stop''',
+              'Add-Type -Namespace Mtuck -Name Ctrl -MemberDefinition ''[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add); [DllImport("kernel32.dll")] public static extern bool FreeConsole(); [DllImport("kernel32.dll")] public static extern bool AttachConsole(int pid); [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint evt, int group);''',
+              'if (-not [Mtuck.Ctrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)) { exit 1 }',
+              'if (-not [Mtuck.Ctrl]::FreeConsole()) { exit 2 }',
+              'if (-not [Mtuck.Ctrl]::AttachConsole($WatchPid)) { exit 3 }',
+              '$sent = [Mtuck.Ctrl]::GenerateConsoleCtrlEvent(0, 0)',
+              '[Mtuck.Ctrl]::FreeConsole() | Out-Null',
+              'if (-not $sent) { exit 4 }'
+            )
+            Set-Content -Path $helper -Value $helperLines -Encoding UTF8
           try {
             & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $helper -WatchPid $watch.Id
             if ($LASTEXITCODE -ne 0) {
