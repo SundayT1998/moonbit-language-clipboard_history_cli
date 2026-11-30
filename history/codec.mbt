@@ -152,5 +152,8 @@ pub fn decode(data : String) -> History {
     }
     history.entries.push(entry)
   }
+  // 手工编辑或旧版本可能留下超过上限的文件；读取时统一裁剪，
+  // 不把超限内容展示给 list / show / stats，也不需要等下一次 push。
+  history.trim()
   history
 }

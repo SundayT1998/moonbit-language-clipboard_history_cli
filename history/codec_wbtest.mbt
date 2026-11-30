@@ -110,6 +110,26 @@ test "encode 空历史只有表头" {
 }
 
 ///|
+test "decode 把超过上限的磁盘历史裁剪到 max_entries" {
+  let h = History::new()
+  // 绕过 push 的裁剪，模拟手工编辑或旧版本留下的超限文件
+  for i in 0..<(max_entries + 2) {
+    h.entries.push({
+      text: "entry-\{i}",
+      ts: i.to_int64() * 1000L,
+      hits: 1,
+      pinned: false,
+      kind_label: "text",
+      is_secret: false,
+    })
+  }
+  let back = decode(encode(h))
+  assert_eq(back.len(), max_entries)
+  assert_eq(back.get(0).unwrap().text, "entry-0")
+  assert_eq(back.get(max_entries - 1).unwrap().text, "entry-\{max_entries - 1}")
+}
+
+///|
 test "往返保持顺序、固定与密钥标记" {
   let h = History::new()
   h.push("one", 1L) |> ignore
