@@ -120,6 +120,9 @@ pub fn detect(env : Env) -> Availability {
   }
   let x11_up = match env.x11_display {
     None | Some("") => None
+    // `host:0` / `localhost:10.0` 走 TCP，没有本地 socket 文件可查；
+    // 交给后端连接，别在探测阶段误判成“连不上”。
+    Some(name) if !name.has_prefix(":") => Some(true)
     Some(name) => if (env.has_socket)(name) { Some(true) } else { Some(false) }
   }
   match (wayland_up, x11_up) {

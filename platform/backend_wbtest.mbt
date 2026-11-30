@@ -78,6 +78,14 @@ test "显示地址设了但 socket 不在：报连不上，不报缺工具" {
 }
 
 ///|
+test "TCP 形式的 DISPLAY 交给后端连接，不要求本地 socket" {
+  let remote = detect(env(commands=["xclip"], x11=Some("host:0")))
+  assert_true(remote is Ready(Xclip))
+  let forwarded = detect(env(commands=["xsel"], x11=Some("localhost:10.0")))
+  assert_true(forwarded is Ready(Xsel))
+}
+
+///|
 test "两个显示变量都设了但都连不上：两个都列出来" {
   let result = detect(
     env(
