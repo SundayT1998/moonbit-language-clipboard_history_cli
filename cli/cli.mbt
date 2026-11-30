@@ -7,7 +7,7 @@
 ///|
 /// CLI 显示的版本号。与 `moon.mod` 的 `version` 保持一致；修改版本时两处同步。
 /// 注意：MoonBit 代码无法在运行时读取 `moon.mod`，所以这里用常量。
-const VERSION : String = "0.1.7"
+const VERSION : String = "0.1.8"
 
 ///|
 /// 版本子命令打印的内容。拆出来供测试断言，避免只检查退出码而漏掉版本回归。

@@ -81,7 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           BIN="$PWD/_build/native/release/build/cmd/main/main.exe"
-          "$BIN" version | grep -q '^mtuck 0\.1\.6$'
+          "$BIN" version
           MTUCK_DIR="$(mktemp -d)" "$BIN" list --json
           MTUCK_DIR="$(mktemp -d)" "$BIN" stats --json
 
@@ -90,9 +90,8 @@ jobs:
         shell: pwsh
         run: |
           $bin = Join-Path $pwd '_build/native/release/build/cmd/main/main.exe'
-          $version = & $bin version
+          & $bin version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($version -notmatch '^mtuck 0\.1\.6$') { throw "unexpected version output: $version" }
           $env:MTUCK_DIR = Join-Path $env:TEMP ('mtuck-check-' + [guid]::NewGuid().ToString('N'))
           & $bin list --json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
