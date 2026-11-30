@@ -240,11 +240,11 @@ jobs:
         shell: bash
         run: moon build --release --target native
 
-      - name: Install Wayland clipboard tools and headless compositor
+      - name: Install Wayland clipboard tools and compositor
         shell: bash
-        run: sudo apt-get update && sudo apt-get install -y wl-clipboard weston
+        run: sudo apt-get update && sudo apt-get install -y wl-clipboard weston xvfb
 
-      - name: Clipboard smoke test (Wayland / headless Weston)
+      - name: Clipboard smoke test (Wayland / Xvfb-backed Weston)
         shell: bash
         run: |
           set -euo pipefail
@@ -253,9 +253,13 @@ jobs:
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
 
-          # 无头合成器：不依赖真实显示器；socket 出现在 XDG_RUNTIME_DIR 后开始测试。
+          # Weston 的 headless backend 不创建 wl_seat，wl-clipboard 会拒绝工作。
+          # 用 Xvfb + Weston x11 backend 仍然不需要真实显示器，但会提供 seat。
+          xvfb-run -a bash -s "$BIN" <<'SH'
+          set -euo pipefail
+          BIN="$1"
           WESTON_SOCKET="$XDG_RUNTIME_DIR/wayland-smoke-0"
-          weston --backend=headless-backend.so --socket=wayland-smoke-0 >weston.log 2>&1 &
+          weston --backend=x11-backend.so --renderer=pixman --socket=wayland-smoke-0 >weston.log 2>&1 &
           WESTON_PID=$!
           trap 'kill "$WESTON_PID" 2>/dev/null || true' EXIT
           for _ in $(seq 1 50); do
@@ -263,7 +267,7 @@ jobs:
             sleep 0.2
           done
           if [ ! -S "$WESTON_SOCKET" ]; then
-            echo '::error::headless Weston did not start'
+            echo '::error::Xvfb-backed Weston did not start'
             cat weston.log
             exit 1
           fi
@@ -271,7 +275,11 @@ jobs:
           unset DISPLAY
 
           # 后端探测必须选到 Wayland 分支（watch 日志里会打印后端名）。
-          echo "seed" | wl-copy
+          if ! echo "seed" | wl-copy; then
+            echo '::error::wl-clipboard could not access a Wayland seat'
+            cat weston.log
+            exit 1
+          fi
           "$BIN" watch -i 50 >watch.log 2>&1 &
           WATCH_PID=$!
           sleep 1
@@ -283,3 +291,4 @@ jobs:
           "$BIN" list --json | grep -q "clipboard-smoke-wayland-2026-11-30"
           "$BIN" copy 0
           test "$(wl-paste --no-newline)" = "clipboard-smoke-wayland-2026-11-30"
+          SH
