@@ -22,6 +22,12 @@ GitHub Actions 按 `ubuntu-latest` / `macos-latest` 矩阵跑，Linux 用 Xvfb +
 macOS 用 `osascript` 在真实剪贴板上做 `watch` / `copy` 冒烟测试。
 首次 clone 记得先跑 `moon update`，否则依赖解析会失败（本机 registry 缓存为空时尤其如此）。
 
+发布走 [`.github/workflows/release.yml`](../.github/workflows/release.yml)：
+可以在 Actions 页手动触发（填写已存在的 `vX.Y.Z` tag，并可选择草稿发布），
+推送 `v*` tag 也会自动触发。工作流会为 Linux（amd64 / arm64）、macOS（Intel / Apple Silicon）、
+Windows（amd64）各自构建 release 二进制，打包成 `mtuck-<平台>.tar.gz` / `.zip`，
+生成 `CHECKSUMS.txt`，最后上传到对应 tag 的 GitHub Release。
+
 ## 项目结构
 
 ```

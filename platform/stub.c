@@ -13,11 +13,16 @@ static void mtuck_on_stop(int sig) {
 }
 
 int32_t mtuck_install_stop_handler(void) {
+#if defined(_WIN32)
+  /* MSVC 没有 sigaction；signal() 在 Windows 上语义足够（只置标志）。 */
+  return signal(SIGINT, mtuck_on_stop) == SIG_ERR ? 0 : 1;
+#else
   struct sigaction action;
   action.sa_handler = mtuck_on_stop;
   sigemptyset(&action.sa_mask);
   action.sa_flags = 0;
   return sigaction(SIGINT, &action, NULL) == 0 ? 1 : 0;
+#endif
 }
 
 int32_t mtuck_stop_requested(void) { return mtuck_stop_flag; }

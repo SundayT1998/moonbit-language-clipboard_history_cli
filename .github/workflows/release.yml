@@ -1,0 +1,296 @@
+name: Release
+
+# 手动触发：Actions 页选择 Release → Run workflow，填写 tag（例如 v0.1.2）。
+# 推送 v* tag 也会自动触发同一套构建。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（例如 v0.1.2）；仓库中必须已存在'
+        required: true
+        type: string
+      draft:
+        description: '作为草稿发布（可稍后再编辑/发布）'
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: 校验并创建 Release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      upload_url: ${{ steps.create.outputs.upload_url }}
+      release_id: ${{ steps.create.outputs.id }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 确定 tag
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            tag="$INPUT_TAG"
+            # 去掉误填的 refs/tags/ 前缀
+            tag="${tag#refs/tags/}"
+          else
+            tag="${REF#refs/tags/}"
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]] || {
+            echo "::error::非法 tag: $tag（期望 vX.Y.Z）" >&2
+            exit 1
+          }
+          git rev-parse -q --verify "refs/tags/$tag" >/dev/null || {
+            echo "::error::仓库中不存在 tag $tag，请先创建并推送 tag" >&2
+            exit 1
+          }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 确认 tag 指向当前提交
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          REF_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          actual=$(git rev-parse "$TAG^{commit}")
+          expected=$(git rev-parse "$REF_SHA^{commit}")
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::tag $TAG 指向 $actual，但所选 ref 是 $expected；请选择 tag 所在分支/提交后重试" >&2
+            exit 1
+          fi
+
+      - name: 创建 Release
+        id: create
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          # 重跑/手动重试时若 Release 已存在则复用，不重复创建。
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            notes="mtuck $VERSION"
+            notes+=$'\n\n'
+            notes+='## 下载'
+            notes+=$'\n'
+            notes+='选择与你系统/CPU 匹配的压缩包，解压后将 mtuck 可执行文件放到 PATH 中。'
+            notes+=$'\n\n'
+            notes+='Linux 需要剪贴板后端：Wayland 用 wl-clipboard，X11 用 xclip 或 xsel；macOS / Windows 无需额外依赖。'
+            notes+=$'\n\n'
+            notes+='校验：`sha256sum mtuck-<平台>.tar.gz`（Windows 为 .zip），与 CHECKSUMS.txt 对照。'
+            args=(--title "mtuck $VERSION" --notes "$notes" --verify-tag)
+            if [[ "$DRAFT" == "true" ]]; then
+              args+=(--draft)
+            fi
+            gh release create "$TAG" "${args[@]}"
+          fi
+          echo "id=$(gh release view "$TAG" --json databaseId --jq .databaseId)" >> "$GITHUB_OUTPUT"
+          echo "upload_url=$(gh release view "$TAG" --json uploadUrl --jq .uploadUrl)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            os: ubuntu-latest
+            archive: tar.gz
+            artifact: mtuck-linux-amd64.tar.gz
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            archive: tar.gz
+            artifact: mtuck-linux-arm64.tar.gz
+          - target: darwin-amd64
+            os: macos-15-intel
+            archive: tar.gz
+            artifact: mtuck-darwin-amd64.tar.gz
+          - target: darwin-arm64
+            os: macos-latest
+            archive: tar.gz
+            artifact: mtuck-darwin-arm64.tar.gz
+          - target: windows-amd64
+            os: windows-latest
+            archive: zip
+            artifact: mtuck-windows-amd64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: 安装 MoonBit（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: 安装 MoonBit（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          iwr -useb https://cli.moonbitlang.com/install/powershell.ps1 | iex
+          "$env:USERPROFILE\.moon\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: 准备 C 编译器（Windows）
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: 确认 C 编译器（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # moon 自动探测 cl.exe；显式固定避免它误选其他编译器。
+          $cl = Get-Command cl.exe -ErrorAction SilentlyContinue
+          if (-not $cl) {
+            throw "cl.exe not found after MSVC setup"
+          }
+          "MOON_CC=cl.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $cl.Source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: MoonBit version
+        shell: bash
+        run: moon version --all
+
+      - name: 更新依赖
+        shell: bash
+        run: moon update
+
+      - name: 构建 release 二进制
+        shell: bash
+        run: moon build --release --target native
+
+      - name: 冒烟测试（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="$PWD/_build/native/release/build/cmd/main/main.exe"
+          "$BIN" version
+          MTUCK_DIR="$(mktemp -d)" "$BIN" list --json
+
+      - name: 冒烟测试（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = Join-Path $pwd '_build/native/release/build/cmd/main/main.exe'
+          & $bin version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:MTUCK_DIR = Join-Path $env:TEMP ('mtuck-release-' + [guid]::NewGuid().ToString('N'))
+          & $bin list --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 打包（tar.gz）
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          staging="dist/mtuck-$TARGET"
+          mkdir -p "$staging"
+          cp _build/native/release/build/cmd/main/main.exe "$staging/mtuck"
+          chmod 755 "$staging/mtuck"
+          cp README.mbt.md LICENSE "$staging/"
+          tar -czf "dist/mtuck-$TARGET.tar.gz" -C dist "mtuck-$TARGET"
+
+      - name: 打包（zip）
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $staging = Join-Path $pwd "dist\mtuck-$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+          Copy-Item '_build/native/release/build/cmd/main/main.exe' (Join-Path $staging 'mtuck.exe')
+          Copy-Item 'README.mbt.md', 'LICENSE' $staging
+          Compress-Archive -Path $staging -DestinationPath "dist\mtuck-$env:TARGET.zip"
+
+      - name: 生成校验和
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          set -euo pipefail
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$ARTIFACT" > "$ARTIFACT.sha256"
+          else
+            shasum -a 256 "$ARTIFACT" > "$ARTIFACT.sha256"
+          fi
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.artifact }}.sha256
+          if-no-files-found: error
+
+  publish:
+    name: 发布所有平台产物
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载构建产物
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: 汇总 CHECKSUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          cat *.sha256 > CHECKSUMS.txt
+          rm *.sha256
+          cat CHECKSUMS.txt
+
+      - name: 上传到 Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*)
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::没有可上传的产物" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
