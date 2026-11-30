@@ -160,47 +160,42 @@ jobs:
             Start-Sleep -Milliseconds 1000
           } finally {
             # 不能 Stop-Process -Force：那会绕过 SIGINT handler 和退出兜底落盘。
-            # 用 Windows 控制台 API 给 watch 发真实 Ctrl-C，等它优雅退出。
-            # CTRL_C_EVENT 不能按进程组定向（group 参数会被忽略），只会发给
-            # 当前控制台里的所有进程。watch 由 Start-Process 启动，默认继承
-            # PowerShell 的控制台，所以直接向当前控制台发即可；先让本进程
-            # 忽略 Ctrl-C，否则 PowerShell 会收到自己发出的 Ctrl-C，以
-            # STATUS_CONTROL_C_EXIT (0xC000013A) 退出，步骤在验证前就失败。
-            #
-            # 不要 FreeConsole/AttachConsole：detach 之后 PowerShell 自己
-            # 没有控制台了，后续启动的子进程会拿到无效的控制台句柄（0x6），
-            # list --json 会以 ResourceUnavailable 失败。
-            Add-Type -TypeDefinition @'
-          using System;
-          using System.Runtime.InteropServices;
-          public static class CtrlCSender {
-            private delegate bool HandlerRoutine(uint ctrlType);
-            private static readonly HandlerRoutine Ignore = _ => true;
-
-            [DllImport("kernel32.dll")] private static extern bool SetConsoleCtrlHandler(HandlerRoutine handler, bool add);
-            [DllImport("kernel32.dll")] private static extern bool GenerateConsoleCtrlEvent(uint evt, int group);
-
-            public static bool Send() {
-              // 注册在队首并返回 true：Ctrl-C 不会再交给 PowerShell 自己的 handler。
-              if (!SetConsoleCtrlHandler(Ignore, true)) return false;
-              return GenerateConsoleCtrlEvent(0, 0); // CTRL_C_EVENT，当前控制台全部进程
-            }
-          }
-          '@
-          if (-not [CtrlCSender]::Send()) {
-            Stop-Process -Id $watch.Id -Force
-            throw "failed to send Ctrl-C to watch process $($watch.Id)"
-          }
+            # Start-Process 默认给 watch 新建控制台，CTRL_C_EVENT 又不能按进程组
+            # 定向，所以必须 FreeConsole + AttachConsole(watch) 才能把 Ctrl-C 送进去。
+            # 这套 detach 操作放在独立 helper 进程里做：主 PowerShell 不脱离自己的
+            # 控制台，后续 list/copy 才不会因为句柄失效报 0x6。
+            # helper 自己用 SetConsoleCtrlHandler(NULL, TRUE) 忽略 Ctrl-C，避免被
+            # 自己发出的信号中断（STATUS_CONTROL_C_EXIT 0xC000013A）。
+            $helper = Join-Path $env:TEMP ('mtuck-ctrlc-' + [guid]::NewGuid().ToString('N') + '.ps1')
+            @'
+          param([int]$WatchPid)
+          $ErrorActionPreference = 'Stop'
+          Add-Type -Namespace Mtuck -Name Ctrl -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add); [DllImport("kernel32.dll")] public static extern bool FreeConsole(); [DllImport("kernel32.dll")] public static extern bool AttachConsole(int pid); [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint evt, int group);'
+          if (-not [Mtuck.Ctrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)) { exit 1 }
+          if (-not [Mtuck.Ctrl]::FreeConsole()) { exit 2 }
+          if (-not [Mtuck.Ctrl]::AttachConsole($WatchPid)) { exit 3 }
+          $sent = [Mtuck.Ctrl]::GenerateConsoleCtrlEvent(0, 0) # CTRL_C_EVENT
+          [Mtuck.Ctrl]::FreeConsole() | Out-Null
+          if (-not $sent) { exit 4 }
+          '@ | Set-Content -Path $helper -Encoding UTF8
           try {
-            Wait-Process -Id $watch.Id -Timeout 15 -ErrorAction Stop
-          } catch {
-            Stop-Process -Id $watch.Id -Force -ErrorAction SilentlyContinue
-            throw "watch did not exit after Ctrl-C; graceful shutdown / fallback save is broken"
-          }
-          # 确认进程是收到 SIGINT 后自己退出的，而不是被强杀
-          if (-not $watch.HasExited -or $watch.ExitCode -ne 0) {
-            throw "watch exited unexpectedly after Ctrl-C (exit=$($watch.ExitCode))"
-          }
+            & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $helper -WatchPid $watch.Id
+            if ($LASTEXITCODE -ne 0) {
+              Stop-Process -Id $watch.Id -Force
+              throw "failed to send Ctrl-C to watch process $($watch.Id)"
+            }
+            try {
+              Wait-Process -Id $watch.Id -Timeout 15 -ErrorAction Stop
+            } catch {
+              Stop-Process -Id $watch.Id -Force -ErrorAction SilentlyContinue
+              throw "watch did not exit after Ctrl-C; graceful shutdown / fallback save is broken"
+            }
+            # 确认进程是收到 SIGINT 后自己退出的，而不是被强杀
+            if (-not $watch.HasExited -or $watch.ExitCode -ne 0) {
+              throw "watch exited unexpectedly after Ctrl-C (exit=$($watch.ExitCode))"
+            }
+          } finally {
+            Remove-Item $helper -Force -ErrorAction SilentlyContinue
           }
           $list = & $bin list --json | Out-String
           if ($list -notlike "*$value*") { throw "watch did not record the new clipboard value: $list" }
